@@ -88,7 +88,7 @@
         <!-- SECTION: Monitoring -->
         @canany(['view_monitoring', 'edit_monitoring'])
         <details class="group"
-            {{ request()->routeIs('administrasi.monitoring-summarized.*', 'administrasi.monitoring-alumni.*', 'administrasi.monitoring-lulusan.*', 'administrasi.asisten.*', 'administrasi.monitoring.*', 'administrasi.monitoring-talent.*') ? 'open' : '' }}>
+            {{ request()->routeIs('administrasi.monitoring-summarized.*', 'administrasi.monitoring-alumni.*', 'administrasi.monitoring-lulusan.*', 'administrasi.asisten.*', 'administrasi.mandor.*', 'administrasi.monitoring.*', 'administrasi.monitoring-talent.*') ? 'open' : '' }}>
             <summary
                 class="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2 text-[10px] font-bold uppercase tracking-widest text-[#A1A1AA] hover:bg-[#F9FAFB] [&::-webkit-details-marker]:hidden">
                 <span>Monitoring</span>
@@ -120,7 +120,23 @@
                     <span>Database Asisten</span>
                 </a>
 
-                <!-- 4. Monitoring Detailed (ganti nama dari Monitoring) -->
+                <!-- 4. Monitoring Mandor -->
+                <a href="{{ route('administrasi.monitoring-mandor.index') }}"
+                    class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors
+                          {{ request()->routeIs('administrasi.monitoring-mandor.*') ? 'bg-[#509c38] text-white font-semibold shadow-sm' : 'text-[#52525B] hover:bg-[#F4F4F5] hover:text-[#18181B] font-medium' }}">
+                    <i data-lucide="bar-chart-2" class="w-4 h-4 shrink-0"></i>
+                    <span>Monitoring Mandor</span>
+                </a>
+
+                <!-- 5. Database Mandor -->
+                <a href="{{ route('administrasi.mandor.index') }}"
+                    class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors
+                          {{ request()->routeIs('administrasi.mandor.*') ? 'bg-[#509c38] text-white font-semibold shadow-sm' : 'text-[#52525B] hover:bg-[#F4F4F5] hover:text-[#18181B] font-medium' }}">
+                    <i data-lucide="hard-hat" class="w-4 h-4 shrink-0"></i>
+                    <span>Database Mandor</span>
+                </a>
+
+                <!-- 5. Monitoring Detailed (ganti nama dari Monitoring) -->
                 <a href="{{ route('administrasi.monitoring.index') }}"
                     class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors
                           {{ request()->routeIs('administrasi.monitoring.*') ? 'bg-[#509c38] text-white font-semibold shadow-sm' : 'text-[#52525B] hover:bg-[#F4F4F5] hover:text-[#18181B] font-medium' }}">

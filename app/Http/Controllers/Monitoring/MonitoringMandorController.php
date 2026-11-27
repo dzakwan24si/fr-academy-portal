@@ -1,0 +1,725 @@
+<?php
+
+namespace App\Http\Controllers\Monitoring;
+
+use App\Http\Controllers\Controller;
+use App\Models\Monitoring\Mandor;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+class MonitoringMandorController extends Controller
+{
+    public function index()
+    {
+        return view('Administrasi.Pages.Monitoring.monitoring-mandor');
+    }
+
+    /**
+     * Base query skipping PALM and KANDIR placement as requested
+     */
+    private function baseMandorQuery()
+    {
+        return Mandor::where(function ($q) {
+            $q->whereNull('penempatan')
+              ->orWhere(function ($sub) {
+                  $sub->whereRaw("UPPER(TRIM(penempatan)) NOT LIKE '%PALM%'")
+                      ->whereRaw("UPPER(TRIM(penempatan)) NOT LIKE '%KANDIR%'");
+              });
+        });
+    }
+
+    /**
+     * API Data endpoint providing all 5 tabs and KPI stats dynamically.
+     */
+    public function getMonitoringData(Request $request)
+    {
+        // 1. Available Years in Database
+        $availableYears = $this->baseMandorQuery()
+            ->whereNotNull('tahun_angkatan')
+            ->where('tahun_angkatan', '!=', '')
+            ->distinct()
+            ->orderBy('tahun_angkatan', 'asc')
+            ->pluck('tahun_angkatan')
+            ->map(fn($y) => (string)$y)
+            ->filter(fn($y) => is_numeric($y) && (int)$y > 1990 && (int)$y < 2100)
+            ->values()
+            ->all();
+
+        if (empty($availableYears)) {
+            // Default fallback if no data yet
+            $currentYear = (int)date('Y');
+            $availableYears = [(string)($currentYear - 2), (string)($currentYear - 1), (string)$currentYear];
+        }
+
+        // Active selected years for multi-year view
+        $selectedYearsParam = $request->input('years');
+        if ($selectedYearsParam) {
+            $selectedYears = is_array($selectedYearsParam) ? $selectedYearsParam : explode(',', $selectedYearsParam);
+            $selectedYears = array_values(array_filter($selectedYears, fn($y) => in_array((string)$y, $availableYears)));
+        } else {
+            // Default latest 3 years
+            $selectedYears = array_slice($availableYears, -3);
+            if (empty($selectedYears)) {
+                $selectedYears = $availableYears;
+            }
+        }
+
+        // Chart selected year (defaults to the latest selected year, or 'all')
+        $chartYear = $request->input('chart_year');
+        if (!$chartYear || (!in_array($chartYear, $selectedYears) && $chartYear !== 'all')) {
+            $chartYear = end($selectedYears) ?: (string)date('Y');
+        }
+
+        // Base KPI summary across all data or filtered years
+        $totalMandor = $this->baseMandorQuery()->count();
+        $totalExist = $this->baseMandorQuery()->whereRaw("LOWER(TRIM(status)) IN ('aktif', 'eksis', 'exist', 'bekerja')")->count();
+        $totalResign = $this->baseMandorQuery()->whereRaw("LOWER(TRIM(status)) IN ('resign', 'keluar', 'determinate', 'phk')")->count();
+        $retentionRate = $totalMandor > 0 ? round(($totalExist / $totalMandor) * 100, 1) : 0;
+        $totalKebun = $this->baseMandorQuery()->whereNotNull('penempatan')->where('penempatan', '!=', '')->distinct('penempatan')->count();
+
+        // -------------------------------------------------------------
+        // TAB 1: Exist vs Resign per PT / Kebun
+        // -------------------------------------------------------------
+        $tab1 = $this->aggregatePerPt($selectedYears, $chartYear);
+
+        // -------------------------------------------------------------
+        // TAB 2: Exist vs Resign per Angkatan
+        // -------------------------------------------------------------
+        $tab2 = $this->aggregatePerAngkatan($selectedYears, $chartYear);
+
+        // -------------------------------------------------------------
+        // TAB 3: Exist vs Resign per Pendidikan
+        // -------------------------------------------------------------
+        $tab3 = $this->aggregatePerPendidikan($selectedYears, $chartYear);
+
+        // -------------------------------------------------------------
+        // TAB 4: Exist vs Resign per Asal Daerah
+        // -------------------------------------------------------------
+        $tab4 = $this->aggregatePerAsalDaerah($selectedYears, $chartYear);
+
+        // -------------------------------------------------------------
+        // TAB 5: Demografi Usia
+        // -------------------------------------------------------------
+        $tab5 = $this->aggregateDemografiUsia($selectedYears);
+
+        return response()->json([
+            'success' => true,
+            'meta' => [
+                'available_years' => $availableYears,
+                'selected_years' => $selectedYears,
+                'chart_year' => $chartYear,
+            ],
+            'kpi' => [
+                'total_mandor' => $totalMandor,
+                'total_exist' => $totalExist,
+                'total_resign' => $totalResign,
+                'retention_rate' => $retentionRate,
+                'total_kebun' => $totalKebun,
+            ],
+            'tab1' => $tab1,
+            'tab2' => $tab2,
+            'tab3' => $tab3,
+            'tab4' => $tab4,
+            'tab5' => $tab5,
+        ]);
+    }
+
+    /**
+     * Helper to classify status into exist or resign
+     */
+    private function isExistSql()
+    {
+        return "CASE WHEN LOWER(TRIM(status)) IN ('aktif', 'eksis', 'exist', 'bekerja') THEN 1 ELSE 0 END";
+    }
+
+    private function isResignSql()
+    {
+        return "CASE WHEN LOWER(TRIM(status)) IN ('resign', 'keluar', 'determinate', 'phk') THEN 1 ELSE 0 END";
+    }
+
+    /**
+     * Tab 1: Exist vs Resign per PT
+     */
+    private function aggregatePerPt(array $years, string $chartYear)
+    {
+        $kebunList = $this->baseMandorQuery()
+            ->whereNotNull('penempatan')
+            ->where('penempatan', '!=', '')
+            ->distinct()
+            ->orderBy('penempatan', 'asc')
+            ->pluck('penempatan')
+            ->all();
+
+        // Get counts grouped by penempatan, tahun_angkatan
+        $records = $this->baseMandorQuery()
+            ->select(
+                'penempatan',
+                'tahun_angkatan',
+                DB::raw("SUM({$this->isExistSql()}) as exist_count"),
+                DB::raw("SUM({$this->isResignSql()}) as resign_count"),
+                DB::raw("COUNT(*) as total_count")
+            )
+            ->whereIn('tahun_angkatan', $years)
+            ->whereNotNull('penempatan')
+            ->where('penempatan', '!=', '')
+            ->groupBy('penempatan', 'tahun_angkatan')
+            ->get();
+
+        $matrix = [];
+        $totalsPerYear = [];
+        foreach ($years as $y) {
+            $totalsPerYear[$y] = ['exist' => 0, 'resign' => 0, 'total' => 0];
+        }
+        $grandTotal = ['exist' => 0, 'resign' => 0, 'total' => 0];
+
+        // Indexed lookup: [kebun][year] = data
+        $lookup = [];
+        foreach ($records as $r) {
+            $lookup[$r->penempatan][$r->tahun_angkatan] = [
+                'exist' => (int)$r->exist_count,
+                'resign' => (int)$r->resign_count,
+                'total' => (int)$r->total_count,
+            ];
+        }
+
+        foreach ($kebunList as $kebun) {
+            $row = [
+                'kebun' => $kebun,
+                'years' => [],
+                'total_exist' => 0,
+                'total_resign' => 0,
+                'total' => 0,
+                'pct_exist' => 0,
+                'pct_resign' => 0,
+            ];
+
+            foreach ($years as $y) {
+                $e = $lookup[$kebun][$y]['exist'] ?? 0;
+                $r = $lookup[$kebun][$y]['resign'] ?? 0;
+                $t = $lookup[$kebun][$y]['total'] ?? ($e + $r);
+
+                $pctE = $t > 0 ? round(($e / $t) * 100) : 0;
+                $pctR = $t > 0 ? round(($r / $t) * 100) : 0;
+
+                $row['years'][$y] = [
+                    'exist' => $e,
+                    'resign' => $r,
+                    'total' => $t,
+                    'pct_exist' => $pctE,
+                    'pct_resign' => $pctR,
+                ];
+
+                $row['total_exist'] += $e;
+                $row['total_resign'] += $r;
+                $row['total'] += $t;
+
+                $totalsPerYear[$y]['exist'] += $e;
+                $totalsPerYear[$y]['resign'] += $r;
+                $totalsPerYear[$y]['total'] += $t;
+            }
+
+            $row['pct_exist'] = $row['total'] > 0 ? round(($row['total_exist'] / $row['total']) * 100) : 0;
+            $row['pct_resign'] = $row['total'] > 0 ? round(($row['total_resign'] / $row['total']) * 100) : 0;
+
+            $grandTotal['exist'] += $row['total_exist'];
+            $grandTotal['resign'] += $row['total_resign'];
+            $grandTotal['total'] += $row['total'];
+
+            $matrix[] = $row;
+        }
+
+        // Final total row percentages
+        foreach ($years as $y) {
+            $t = $totalsPerYear[$y]['total'];
+            $totalsPerYear[$y]['pct_exist'] = $t > 0 ? round(($totalsPerYear[$y]['exist'] / $t) * 100) : 0;
+            $totalsPerYear[$y]['pct_resign'] = $t > 0 ? round(($totalsPerYear[$y]['resign'] / $t) * 100) : 0;
+        }
+        $grandTotal['pct_exist'] = $grandTotal['total'] > 0 ? round(($grandTotal['exist'] / $grandTotal['total']) * 100) : 0;
+        $grandTotal['pct_resign'] = $grandTotal['total'] > 0 ? round(($grandTotal['resign'] / $grandTotal['total']) * 100) : 0;
+
+        // Chart data according to $chartYear
+        $chartData = [];
+        foreach ($matrix as $row) {
+            $k = $row['kebun'];
+            if ($chartYear === 'all') {
+                $e = $row['total_exist'];
+                $r = $row['total_resign'];
+                $pctE = $row['pct_exist'];
+                $pctR = $row['pct_resign'];
+            } else {
+                $yData = $row['years'][$chartYear] ?? ['exist' => 0, 'resign' => 0, 'pct_exist' => 0, 'pct_resign' => 0];
+                $e = $yData['exist'];
+                $r = $yData['resign'];
+                $pctE = $yData['pct_exist'];
+                $pctR = $yData['pct_resign'];
+            }
+            $chartData[] = [
+                'name' => $k,
+                'exist' => $e,
+                'resign' => $r,
+                'pct_exist' => $pctE,
+                'pct_resign' => $pctR,
+            ];
+        }
+
+        return [
+            'matrix' => $matrix,
+            'totals_per_year' => $totalsPerYear,
+            'grand_total' => $grandTotal,
+            'chart_data' => $chartData,
+        ];
+    }
+
+    /**
+     * Tab 2: Exist vs Resign per Angkatan
+     */
+    private function aggregatePerAngkatan(array $years, string $chartYear)
+    {
+        $kebunList = $this->baseMandorQuery()
+            ->whereNotNull('penempatan')
+            ->where('penempatan', '!=', '')
+            ->distinct()
+            ->orderBy('penempatan', 'asc')
+            ->pluck('penempatan')
+            ->all();
+
+        $records = $this->baseMandorQuery()
+            ->select(
+                'tahun_angkatan',
+                'angkatan',
+                'penempatan',
+                DB::raw("SUM({$this->isExistSql()}) as exist_count"),
+                DB::raw("SUM({$this->isResignSql()}) as resign_count")
+            )
+            ->whereIn('tahun_angkatan', $years)
+            ->whereNotNull('angkatan')
+            ->where('angkatan', '!=', '')
+            ->groupBy('tahun_angkatan', 'angkatan', 'penempatan')
+            ->get();
+
+        // Structure: $groupedByYear[$year][$angkatan][$kebun] = ['exist' => x, 'resign' => y]
+        $tree = [];
+        foreach ($records as $r) {
+            $tree[$r->tahun_angkatan][$r->angkatan][$r->penempatan] = [
+                'exist' => (int)$r->exist_count,
+                'resign' => (int)$r->resign_count,
+            ];
+        }
+
+        $resultYears = [];
+        foreach ($years as $y) {
+            $angkatanGroups = $tree[$y] ?? [];
+            uksort($angkatanGroups, function($a, $b) {
+                return strnatcasecmp($a, $b);
+            });
+
+            $yearRows = [];
+            $yearTotals = ['kebun' => []];
+            foreach ($kebunList as $k) {
+                $yearTotals['kebun'][$k] = ['exist' => 0, 'resign' => 0];
+            }
+            $yearTotals['grand_exist'] = 0;
+            $yearTotals['grand_resign'] = 0;
+
+            foreach ($angkatanGroups as $angkatanName => $kebuns) {
+                $rowKebun = [];
+                $rowExist = 0;
+                $rowResign = 0;
+
+                foreach ($kebunList as $k) {
+                    $e = $kebuns[$k]['exist'] ?? 0;
+                    $r = $kebuns[$k]['resign'] ?? 0;
+                    $rowKebun[$k] = ['exist' => $e, 'resign' => $r];
+
+                    $rowExist += $e;
+                    $rowResign += $r;
+
+                    $yearTotals['kebun'][$k]['exist'] += $e;
+                    $yearTotals['kebun'][$k]['resign'] += $r;
+                }
+
+                $yearTotals['grand_exist'] += $rowExist;
+                $yearTotals['grand_resign'] += $rowResign;
+
+                $yearRows[] = [
+                    'angkatan' => $angkatanName,
+                    'kebun' => $rowKebun,
+                    'total_exist' => $rowExist,
+                    'total_resign' => $rowResign,
+                ];
+            }
+
+            $resultYears[] = [
+                'year' => $y,
+                'rows' => $yearRows,
+                'totals' => $yearTotals,
+            ];
+        }
+
+        // Chart per angkatan for $chartYear (defaults to latest selected year)
+        $effectiveChartYear = $chartYear === 'all' ? (end($years) ?: (string)date('Y')) : $chartYear;
+        $chartData = [];
+        $targetYearData = collect($resultYears)->firstWhere('year', $effectiveChartYear);
+        if ($targetYearData) {
+            foreach ($targetYearData['rows'] as $r) {
+                $tot = $r['total_exist'] + $r['total_resign'];
+                $pctE = $tot > 0 ? round(($r['total_exist'] / $tot) * 100) : 0;
+                $pctR = $tot > 0 ? round(($r['total_resign'] / $tot) * 100) : 0;
+                $chartData[] = [
+                    'name' => $r['angkatan'],
+                    'exist' => $r['total_exist'],
+                    'resign' => $r['total_resign'],
+                    'pct_exist' => $pctE,
+                    'pct_resign' => $pctR,
+                ];
+            }
+        }
+
+        return [
+            'kebun_list' => $kebunList,
+            'years_data' => $resultYears,
+            'chart_data' => $chartData,
+            'chart_year' => $effectiveChartYear,
+        ];
+    }
+
+    /**
+     * Tab 3: Exist vs Resign per Pendidikan
+     */
+    private function aggregatePerPendidikan(array $years, string $chartYear)
+    {
+        $kebunList = $this->baseMandorQuery()
+            ->whereNotNull('penempatan')
+            ->where('penempatan', '!=', '')
+            ->distinct()
+            ->orderBy('penempatan', 'asc')
+            ->pluck('penempatan')
+            ->all();
+
+        // Standardize education: SMA/SMK -> SMA, D1/D2/D3/D4 -> D1/D4, S1/S2 -> S1
+        $eduCaseSql = "CASE 
+            WHEN UPPER(TRIM(pendidikan)) LIKE '%SMA%' OR UPPER(TRIM(pendidikan)) LIKE '%SMK%' OR UPPER(TRIM(pendidikan)) LIKE '%SLTA%' THEN 'SMA'
+            WHEN UPPER(TRIM(pendidikan)) LIKE '%D1%' OR UPPER(TRIM(pendidikan)) LIKE '%D2%' OR UPPER(TRIM(pendidikan)) LIKE '%D3%' OR UPPER(TRIM(pendidikan)) LIKE '%D4%' OR UPPER(TRIM(pendidikan)) LIKE '%DIPLOMA%' THEN 'D1/D4'
+            WHEN UPPER(TRIM(pendidikan)) LIKE '%S1%' OR UPPER(TRIM(pendidikan)) LIKE '%SARJANA%' OR UPPER(TRIM(pendidikan)) LIKE '%S2%' THEN 'S1'
+            ELSE 'SMA'
+        END";
+
+        $effectiveYear = $chartYear === 'all' ? (end($years) ?: (string)date('Y')) : $chartYear;
+
+        $records = $this->baseMandorQuery()
+            ->select(
+                'penempatan',
+                DB::raw("{$eduCaseSql} as edu_level"),
+                DB::raw("SUM({$this->isExistSql()}) as exist_count"),
+                DB::raw("SUM({$this->isResignSql()}) as resign_count")
+            )
+            ->where('tahun_angkatan', $effectiveYear)
+            ->whereNotNull('penempatan')
+            ->where('penempatan', '!=', '')
+            ->groupBy('penempatan', DB::raw("{$eduCaseSql}"))
+            ->get();
+
+        $lookup = [];
+        foreach ($records as $r) {
+            $lookup[$r->penempatan][$r->edu_level] = [
+                'exist' => (int)$r->exist_count,
+                'resign' => (int)$r->resign_count,
+            ];
+        }
+
+        $levels = ['SMA', 'D1/D4', 'S1'];
+        $rows = [];
+        $totals = [
+            'exist' => ['SMA' => 0, 'D1/D4' => 0, 'S1' => 0, 'total' => 0],
+            'resign' => ['SMA' => 0, 'D1/D4' => 0, 'S1' => 0, 'total' => 0],
+            'pct_exist' => ['SMA' => 0, 'D1/D4' => 0, 'S1' => 0],
+            'pct_resign' => ['SMA' => 0, 'D1/D4' => 0, 'S1' => 0],
+        ];
+
+        foreach ($kebunList as $k) {
+            $rExist = [];
+            $rResign = [];
+            $sumExist = 0;
+            $sumResign = 0;
+
+            foreach ($levels as $lvl) {
+                $e = $lookup[$k][$lvl]['exist'] ?? 0;
+                $r = $lookup[$k][$lvl]['resign'] ?? 0;
+                $rExist[$lvl] = $e;
+                $rResign[$lvl] = $r;
+                $sumExist += $e;
+                $sumResign += $r;
+
+                $totals['exist'][$lvl] += $e;
+                $totals['resign'][$lvl] += $r;
+            }
+
+            $rPctExist = [];
+            $rPctResign = [];
+            foreach ($levels as $lvl) {
+                $lvlTot = $rExist[$lvl] + $rResign[$lvl];
+                $rPctExist[$lvl] = $lvlTot > 0 ? round(($rExist[$lvl] / $lvlTot) * 100) : 0;
+                $rPctResign[$lvl] = $lvlTot > 0 ? round(($rResign[$lvl] / $lvlTot) * 100) : 0;
+            }
+
+            $rows[] = [
+                'kebun' => $k,
+                'exist' => array_merge($rExist, ['total' => $sumExist]),
+                'resign' => array_merge($rResign, ['total' => $sumResign]),
+                'pct_exist' => $rPctExist,
+                'pct_resign' => $rPctResign,
+            ];
+
+            $totals['exist']['total'] += $sumExist;
+            $totals['resign']['total'] += $sumResign;
+        }
+
+        foreach ($levels as $lvl) {
+            $lvlTot = $totals['exist'][$lvl] + $totals['resign'][$lvl];
+            $totals['pct_exist'][$lvl] = $lvlTot > 0 ? round(($totals['exist'][$lvl] / $lvlTot) * 100) : 0;
+            $totals['pct_resign'][$lvl] = $lvlTot > 0 ? round(($totals['resign'][$lvl] / $lvlTot) * 100) : 0;
+        }
+
+        // Chart data for D1-D4 across Kebun
+        $chartDataD1D4 = [];
+        foreach ($rows as $r) {
+            $e = $r['exist']['D1/D4'];
+            $res = $r['resign']['D1/D4'];
+            $pctE = $r['pct_exist']['D1/D4'];
+            $pctR = $r['pct_resign']['D1/D4'];
+            $chartDataD1D4[] = [
+                'name' => $r['kebun'],
+                'exist' => $e,
+                'resign' => $res,
+                'pct_exist' => $pctE,
+                'pct_resign' => $pctR,
+            ];
+        }
+
+        return [
+            'year' => $effectiveYear,
+            'rows' => $rows,
+            'totals' => $totals,
+            'chart_data' => $chartDataD1D4,
+            'chart_level' => 'D1/D4',
+        ];
+    }
+
+    /**
+     * Tab 4: Exist vs Resign per Asal Daerah (Membaca dari kolom Wilayah)
+     * Aturan:
+     * - SUMATERA: Wilayah/Asal bernilai Sumatera
+     * - KALBAR: Wilayah/Asal bernilai Kalbar / Kalimantan Barat
+     * - NON SUMATERA: Wilayah != Sumatera dengan exception KALBAR tidak dihitung ke Non Sumatera (Jawa, Sulawesi, Papua, dll.)
+     */
+    private function aggregatePerAsalDaerah(array $years, string $chartYear)
+    {
+        $regionCaseSql = "CASE 
+            WHEN UPPER(TRIM(COALESCE(wilayah, ''))) LIKE '%SUMATERA%' 
+                 OR (
+                    (wilayah IS NULL OR TRIM(wilayah) = '') AND (
+                        UPPER(TRIM(COALESCE(asal_rekrut, ''))) LIKE '%SUMATERA%' 
+                        OR UPPER(TRIM(COALESCE(asal_rekrut, ''))) LIKE '%MEDAN%' 
+                        OR UPPER(TRIM(COALESCE(asal_rekrut, ''))) LIKE '%RIAU%' 
+                        OR UPPER(TRIM(COALESCE(asal_rekrut, ''))) LIKE '%LAMPUNG%' 
+                        OR UPPER(TRIM(COALESCE(asal_rekrut, ''))) LIKE '%PALEMBANG%' 
+                        OR UPPER(TRIM(COALESCE(asal_rekrut, ''))) LIKE '%JAMBI%' 
+                        OR UPPER(TRIM(COALESCE(asal_rekrut, ''))) LIKE '%PADANG%' 
+                        OR UPPER(TRIM(COALESCE(asal_rekrut, ''))) LIKE '%ACEH%' 
+                        OR UPPER(TRIM(COALESCE(asal_rekrut, ''))) LIKE '%BENGKULU%' 
+                        OR UPPER(TRIM(COALESCE(asal_rekrut, ''))) LIKE '%BANGKA%'
+                    )
+                 ) THEN 'SUMATERA'
+
+            WHEN UPPER(TRIM(COALESCE(wilayah, ''))) = 'KALBAR' 
+                 OR UPPER(TRIM(COALESCE(wilayah, ''))) LIKE '%KALBAR%' 
+                 OR UPPER(TRIM(COALESCE(wilayah, ''))) LIKE '%KALIMANTAN BARAT%' 
+                 OR (
+                    (wilayah IS NULL OR TRIM(wilayah) = '') AND (
+                        UPPER(TRIM(COALESCE(asal_rekrut, ''))) LIKE '%KALIMANTAN BARAT%' 
+                        OR UPPER(TRIM(COALESCE(asal_rekrut, ''))) LIKE '%KALBAR%' 
+                        OR UPPER(TRIM(COALESCE(asal_rekrut, ''))) LIKE '%PONTIANAK%' 
+                        OR UPPER(TRIM(COALESCE(asal_rekrut, ''))) LIKE '%KETAPANG%' 
+                        OR UPPER(TRIM(COALESCE(asal_rekrut, ''))) LIKE '%SINTANG%' 
+                        OR UPPER(TRIM(COALESCE(asal_rekrut, ''))) LIKE '%SAMBAS%'
+                    )
+                 ) THEN 'KALBAR'
+
+            ELSE 'NON SUMATERA'
+        END";
+
+        $records = $this->baseMandorQuery()
+            ->select(
+                'tahun_angkatan',
+                DB::raw("{$regionCaseSql} as region"),
+                DB::raw("SUM({$this->isExistSql()}) as exist_count"),
+                DB::raw("SUM({$this->isResignSql()}) as resign_count"),
+                DB::raw("COUNT(*) as total_count")
+            )
+            ->whereIn('tahun_angkatan', $years)
+            ->groupBy('tahun_angkatan', DB::raw("{$regionCaseSql}"))
+            ->get();
+
+        $regions = ['SUMATERA', 'KALBAR', 'NON SUMATERA'];
+        $tree = [];
+        foreach ($records as $r) {
+            $tree[$r->tahun_angkatan][$r->region] = [
+                'exist' => (int)$r->exist_count,
+                'resign' => (int)$r->resign_count,
+                'total' => (int)$r->total_count,
+            ];
+        }
+
+        $yearsData = [];
+        foreach ($years as $y) {
+            $rRows = [];
+            $totE = 0;
+            $totR = 0;
+            $totAll = 0;
+
+            foreach ($regions as $reg) {
+                $e = $tree[$y][$reg]['exist'] ?? 0;
+                $r = $tree[$y][$reg]['resign'] ?? 0;
+                $t = $tree[$y][$reg]['total'] ?? ($e + $r);
+
+                $pctE = $t > 0 ? round(($e / $t) * 100) : 0;
+                $pctR = $t > 0 ? round(($r / $t) * 100) : 0;
+
+                $rRows[] = [
+                    'region' => $reg,
+                    'exist' => $e,
+                    'resign' => $r,
+                    'total' => $t,
+                    'pct_exist' => $pctE,
+                    'pct_resign' => $pctR,
+                ];
+
+                $totE += $e;
+                $totR += $r;
+                $totAll += $t;
+            }
+
+            $pctTotalE = $totAll > 0 ? round(($totE / $totAll) * 100) : 0;
+            $pctTotalR = $totAll > 0 ? round(($totR / $totAll) * 100) : 0;
+
+            $yearsData[] = [
+                'year' => $y,
+                'rows' => $rRows,
+                'totals' => [
+                    'exist' => $totE,
+                    'resign' => $totR,
+                    'total' => $totAll,
+                    'pct_exist' => $pctTotalE,
+                    'pct_resign' => $pctTotalR,
+                ],
+            ];
+        }
+
+        // Chart for $chartYear
+        $chartData = [];
+        $effectiveChartYear = $chartYear === 'all' ? (end($years) ?: (string)date('Y')) : $chartYear;
+        $targetYear = collect($yearsData)->firstWhere('year', $effectiveChartYear);
+        if ($targetYear) {
+            foreach ($targetYear['rows'] as $r) {
+                $chartData[] = [
+                    'name' => $r['region'],
+                    'exist' => $r['exist'],
+                    'resign' => $r['resign'],
+                    'pct_exist' => $r['pct_exist'],
+                    'pct_resign' => $r['pct_resign'],
+                ];
+            }
+        }
+
+        return [
+            'years_data' => $yearsData,
+            'chart_data' => $chartData,
+            'chart_year' => $effectiveChartYear,
+        ];
+    }
+
+    /**
+     * Tab 5: Demografi Usia
+     */
+    private function aggregateDemografiUsia(array $years)
+    {
+        $ageCaseSql = "CASE 
+            WHEN CAST(usia AS UNSIGNED) >= 18 AND CAST(usia AS UNSIGNED) <= 20 THEN '18-20'
+            WHEN CAST(usia AS UNSIGNED) >= 21 AND CAST(usia AS UNSIGNED) <= 23 THEN '21-23'
+            WHEN CAST(usia AS UNSIGNED) >= 24 AND CAST(usia AS UNSIGNED) <= 26 THEN '24-26'
+            WHEN CAST(usia AS UNSIGNED) >= 27 AND CAST(usia AS UNSIGNED) <= 29 THEN '27-29'
+            WHEN CAST(usia AS UNSIGNED) >= 30 AND CAST(usia AS UNSIGNED) <= 32 THEN '30-32'
+            WHEN CAST(usia AS UNSIGNED) >= 33 AND CAST(usia AS UNSIGNED) <= 36 THEN '33-36'
+            WHEN CAST(usia AS UNSIGNED) > 36 THEN '>36'
+            ELSE 'Lainnya'
+        END";
+
+        $records = $this->baseMandorQuery()
+            ->select(
+                DB::raw("{$ageCaseSql} as age_group"),
+                DB::raw("SUM({$this->isExistSql()}) as exist_count"),
+                DB::raw("SUM({$this->isResignSql()}) as resign_count"),
+                DB::raw("COUNT(*) as total_count")
+            )
+            ->whereNotNull('usia')
+            ->where('usia', '!=', '')
+            ->whereRaw("CAST(usia AS UNSIGNED) > 0")
+            ->groupBy(DB::raw("{$ageCaseSql}"))
+            ->get();
+
+        $brackets = ['18-20', '21-23', '24-26', '27-29', '30-32', '33-36', '>36'];
+        $lookup = [];
+        $totalAll = 0;
+        $totalExistAll = 0;
+        $totalResignAll = 0;
+
+        foreach ($records as $r) {
+            $lookup[$r->age_group] = [
+                'exist' => (int)$r->exist_count,
+                'resign' => (int)$r->resign_count,
+                'total' => (int)$r->total_count,
+            ];
+            $totalAll += (int)$r->total_count;
+            $totalExistAll += (int)$r->exist_count;
+            $totalResignAll += (int)$r->resign_count;
+        }
+
+        $existRows = [];
+        $resignRows = [];
+
+        foreach ($brackets as $b) {
+            $e = $lookup[$b]['exist'] ?? 0;
+            $r = $lookup[$b]['resign'] ?? 0;
+            $t = $lookup[$b]['total'] ?? ($e + $r);
+
+            $pctExistOfCategory = $totalExistAll > 0 ? round(($e / $totalExistAll) * 100, 1) : 0;
+            $pctResignOfCategory = $totalResignAll > 0 ? round(($r / $totalResignAll) * 100, 1) : 0;
+
+            $existRows[] = [
+                'umur' => $b,
+                'total' => $e,
+                'persentase' => $pctExistOfCategory,
+            ];
+
+            $resignRows[] = [
+                'umur' => $b,
+                'total' => $r,
+                'persentase' => $pctResignOfCategory,
+            ];
+        }
+
+        return [
+            'exist' => [
+                'rows' => $existRows,
+                'total' => $totalExistAll,
+                'percentage' => $totalExistAll > 0 ? 100 : 0,
+            ],
+            'resign' => [
+                'rows' => $resignRows,
+                'total' => $totalResignAll,
+                'percentage' => $totalResignAll > 0 ? 100 : 0,
+            ],
+            'grand_total' => $totalAll,
+        ];
+    }
+}

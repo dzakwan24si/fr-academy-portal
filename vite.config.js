@@ -18,6 +18,8 @@ export default defineConfig({
                 'resources/views/Administrasi/Pages/Program/SchedulePage.jsx',
                 'resources/views/Administrasi/Pages/Administrasi/Rekrutmen.jsx',
                 'resources/views/Administrasi/Pages/Monitoring/Asisten.jsx',
+                'resources/views/Administrasi/Pages/Monitoring/Mandor.jsx',
+                'resources/views/Administrasi/Pages/Monitoring/MonitoringMandor.jsx',
                 'resources/views/Administrasi/Pages/Monitoring/MonitoringLulusan.jsx',
                 'resources/views/Administrasi/Pages/Monitoring/MonitoringSummarized.jsx',
                 'resources/views/Administrasi/Pages/Monitoring/MonitoringAlumni.jsx',

@@ -38,6 +38,8 @@ use App\Http\Controllers\Inventaris\InventarisKantorController;
 use App\Http\Controllers\Inventaris\InventarisMessController;
 use App\Http\Controllers\Inventaris\InventarisSummaryController;
 use App\Http\Controllers\Monitoring\AsistenController;
+use App\Http\Controllers\Monitoring\MandorController;
+use App\Http\Controllers\Monitoring\MonitoringMandorController;
 use App\Http\Controllers\Monitoring\MonitoringDashboardController;
 use App\Http\Controllers\Monitoring\MonitoringTalentController;
 use App\Http\Controllers\Program\DashboardMonitoringTahunanController;
@@ -524,6 +526,30 @@ Route::middleware('auth')->group(function () {
                 Route::delete('/api/monitoring-program/{id}', [AsistenController::class, 'destroyMonitoringProgram'])->name('api.monitoring-program.destroy')->whereNumber('id');
                 Route::post('/api/monitoring-program/import', [AsistenController::class, 'importMonitoringProgramCsv'])->name('api.monitoring-program.import');
             });
+        });
+
+        // Administrasi - Database Mandor Routes
+        Route::prefix('administrasi/mandor')->name('administrasi.mandor.')->group(function () {
+            Route::get('/', [MandorController::class, 'index'])->name('index');
+            Route::get('/template', [MandorController::class, 'downloadTemplate'])->name('template');
+            Route::get('/api/template', [MandorController::class, 'downloadTemplate'])->name('api.template');
+            Route::get('/api/data', [MandorController::class, 'getData'])->name('api.data');
+            Route::get('/api/export', [MandorController::class, 'exportCsv'])->name('api.export');
+            Route::get('/api/{id}', [MandorController::class, 'show'])->name('api.show')->whereNumber('id');
+
+            Route::middleware('can:edit_monitoring')->group(function () {
+                Route::post('/api/import', [MandorController::class, 'importCsv'])->name('api.import');
+                Route::delete('/api/destroy-all', [MandorController::class, 'destroyAll'])->name('api.destroyAll');
+                Route::post('/api/store', [MandorController::class, 'store'])->name('api.store');
+                Route::put('/api/{id}', [MandorController::class, 'update'])->name('api.update')->whereNumber('id');
+                Route::delete('/api/{id}', [MandorController::class, 'destroy'])->name('api.destroy')->whereNumber('id');
+            });
+        });
+
+        // Administrasi - Monitoring Mandor Routes
+        Route::prefix('administrasi/monitoring-mandor')->name('administrasi.monitoring-mandor.')->group(function () {
+            Route::get('/', [MonitoringMandorController::class, 'index'])->name('index');
+            Route::get('/api/data', [MonitoringMandorController::class, 'getMonitoringData'])->name('api.data');
         });
 
         // Administrasi - Monitoring Summarized Routes (Agregasi Per Program & Tahun)
