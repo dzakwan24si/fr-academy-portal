@@ -26,8 +26,7 @@ import {
     Building2,
     Award,
     Activity,
-    Globe,
-    Layers
+    Globe
 } from 'lucide-react';
 import {
     ResponsiveContainer,
@@ -458,6 +457,7 @@ export default function RekrutmenApp() {
                 setIsImportResultOpen(true);
                 setImportFile(null);
                 setImportPreview([]);
+                notify('Import Berhasil');
                 fetchData();
             } else {
                 setImportSummary(result);
@@ -2010,7 +2010,7 @@ export default function RekrutmenApp() {
             {/* IMPORT RESULT SUMMARY MODAL */}
             {isImportResultOpen && importSummary && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-                    <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+                    <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
                         <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                             <div className="flex items-center gap-2.5">
                                 <div className={`p-2 rounded-xl ${
@@ -2019,7 +2019,9 @@ export default function RekrutmenApp() {
                                     {importSummary.status === 'success' ? <CheckCircle2 className="w-5 h-5" /> : <AlertCircle className="w-5 h-5" />}
                                 </div>
                                 <div>
-                                    <h3 className="text-base font-bold text-slate-900">Hasil Import CSV</h3>
+                                    <h3 className="text-base font-bold text-slate-900">
+                                        {importSummary.status === 'success' ? 'Import Berhasil' : 'Hasil Import CSV'}
+                                    </h3>
                                     <p className="text-xs text-slate-500">{importSummary.message}</p>
                                 </div>
                             </div>
@@ -2031,33 +2033,28 @@ export default function RekrutmenApp() {
                             </button>
                         </div>
 
-                        {/* Result Counters */}
-                        <div className="grid grid-cols-2 gap-3">
-                            <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-3 text-center">
-                                <p className="text-xs font-semibold text-emerald-800">Berhasil Diimport</p>
-                                <p className="text-2xl font-bold text-emerald-700 mt-1">{importSummary.success_count || 0}</p>
-                                <p className="text-[10px] text-emerald-600">baris data</p>
-                            </div>
-                            <div className="bg-red-50 border border-red-100 rounded-xl p-3 text-center">
-                                <p className="text-xs font-semibold text-red-800">Gagal / Dilewati</p>
-                                <p className="text-2xl font-bold text-red-700 mt-1">{importSummary.failed_count || 0}</p>
-                                <p className="text-[10px] text-red-600">baris bermasalah</p>
-                            </div>
-                        </div>
-
-                        {/* List of errors if any */}
-                        {importSummary.errors && importSummary.errors.length > 0 && (
-                            <div className="space-y-1.5 pt-2">
-                                <p className="text-xs font-bold text-slate-700">Rincian Baris Gagal:</p>
-                                <div className="max-h-40 overflow-y-auto bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs space-y-1">
-                                    {importSummary.errors.map((err, i) => (
-                                        <div key={i} className="text-red-700 flex items-start gap-1.5">
-                                            <span className="font-bold">Baris {err.row}:</span>
-                                            <span>{err.reason}</span>
-                                        </div>
-                                    ))}
+                        {/* Result Content */}
+                        {importSummary.status === 'success' ? (
+                            <div className="py-6 text-center bg-emerald-50/50 border border-emerald-100 rounded-2xl">
+                                <div className="w-12 h-12 bg-emerald-100 text-emerald-700 rounded-full flex items-center justify-center mx-auto mb-2.5">
+                                    <CheckCircle2 className="w-6 h-6" />
                                 </div>
+                                <p className="text-base font-bold text-emerald-700">Import Berhasil</p>
                             </div>
+                        ) : (
+                            importSummary.errors && importSummary.errors.length > 0 && (
+                                <div className="space-y-1.5 pt-2">
+                                    <p className="text-xs font-bold text-slate-700">Rincian Baris Gagal:</p>
+                                    <div className="max-h-40 overflow-y-auto bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs space-y-1">
+                                        {importSummary.errors.map((err, i) => (
+                                            <div key={i} className="text-red-700 flex items-start gap-1.5">
+                                                <span className="font-bold">Baris {err.row}:</span>
+                                                <span>{err.reason}</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )
                         )}
 
                         <div className="pt-3 flex justify-end">

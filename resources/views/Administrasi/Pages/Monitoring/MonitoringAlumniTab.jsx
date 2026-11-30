@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-    GraduationCap, Users, UserCheck, UserX, Search, Download, Upload,
-    RefreshCw, ChevronUp, ChevronDown, Filter, AlertCircle, X, FileSpreadsheet,
+    GraduationCap, Users, Search, Download, Upload,
+    RefreshCw, Filter, AlertCircle, X, FileSpreadsheet,
     Plus, Pencil, Trash2, Save, CheckCircle2, Info
 } from 'lucide-react';
 
@@ -46,6 +46,7 @@ export default function MonitoringAlumniTab() {
     // Import Modal
     const [importModalOpen, setImportModalOpen] = useState(false);
     const [importFile, setImportFile] = useState(null);
+    const [importMode, setImportMode] = useState('append'); // 'append' | 'replace'
     const [importing, setImporting] = useState(false);
     const [importMessage, setImportMessage] = useState(null);
 
@@ -221,7 +222,7 @@ export default function MonitoringAlumniTab() {
 
         const form = new FormData();
         form.append('file', importFile);
-        form.append('mode', 'replace');
+        form.append('mode', importMode);
 
         try {
             const res = await fetch('/administrasi/monitoring-lulusan/api/import', {
@@ -373,6 +374,7 @@ export default function MonitoringAlumniTab() {
                         type="button"
                         onClick={() => {
                             setImportFile(null);
+                            setImportMode('append');
                             setImportMessage(null);
                             setImportModalOpen(true);
                         }}
@@ -1037,6 +1039,42 @@ export default function MonitoringAlumniTab() {
                                 <p className="text-[11px] text-gray-400 mt-1.5">
                                     Format: File Excel (.xlsx) atau CSV (.csv) 8 kolom master program (No, Kategori Program, Nama Program, Tahun Rekrut, Tahun Training, Tahun Lulus, Jumlah Trainee, Jumlah Culled). Kolom posisi &amp; kalkulasi dihitung otomatis oleh sistem.
                                 </p>
+                            </div>
+
+                            {/* Mode Import */}
+                            <div>
+                                <label className="block text-xs font-semibold text-gray-700 mb-1.5">Mode Import</label>
+                                <div className="grid grid-cols-2 gap-3">
+                                    <label className={`p-3 rounded-xl border cursor-pointer text-xs transition ${
+                                        importMode === 'append' ? 'border-[#4B6A34] bg-emerald-50/50 text-[#4B6A34] font-semibold' : 'border-gray-200 text-gray-600'
+                                    }`}>
+                                        <input
+                                            type="radio"
+                                            name="alumniImportMode"
+                                            value="append"
+                                            checked={importMode === 'append'}
+                                            onChange={() => setImportMode('append')}
+                                            className="mr-2"
+                                        />
+                                        <span>Tambah Data (Append)</span>
+                                        <p className="text-[10px] text-gray-400 mt-1 font-normal">Menambahkan baris baru tanpa menghapus data batch yang ada</p>
+                                    </label>
+
+                                    <label className={`p-3 rounded-xl border cursor-pointer text-xs transition ${
+                                        importMode === 'replace' ? 'border-rose-500 bg-rose-50/50 text-rose-700 font-semibold' : 'border-gray-200 text-gray-600'
+                                    }`}>
+                                        <input
+                                            type="radio"
+                                            name="alumniImportMode"
+                                            value="replace"
+                                            checked={importMode === 'replace'}
+                                            onChange={() => setImportMode('replace')}
+                                            className="mr-2"
+                                        />
+                                        <span>Timpa Semua (Replace)</span>
+                                        <p className="text-[10px] text-gray-400 mt-1 font-normal">Menghapus seluruh data batch lama dan mengganti dengan file baru</p>
+                                    </label>
+                                </div>
                             </div>
 
                             <div className="flex items-center justify-end gap-2.5 pt-2">

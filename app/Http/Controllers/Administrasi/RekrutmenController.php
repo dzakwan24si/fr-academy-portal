@@ -656,7 +656,7 @@ class RekrutmenController extends Controller
         DB::beginTransaction();
         try {
             if ($mode === 'replace') {
-                Rekrutmen::truncate();
+                Rekrutmen::query()->delete();
             }
 
             // Insert in chunks of 100
@@ -681,7 +681,9 @@ class RekrutmenController extends Controller
                 'errors' => $errors,
             ]);
         } catch (\Exception $e) {
-            DB::rollBack();
+            if (DB::transactionLevel() > 0) {
+                DB::rollBack();
+            }
 
             return response()->json([
                 'status' => 'error',

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-    BarChart3, Users, UserCheck, UserX, Search, Download,
-    RefreshCw, ChevronUp, ChevronDown, Filter, AlertCircle, X
+    BarChart3, Users, Search, Download,
+    RefreshCw, Filter, AlertCircle, X
 } from 'lucide-react';
 
 const CATEGORY_TABS = [

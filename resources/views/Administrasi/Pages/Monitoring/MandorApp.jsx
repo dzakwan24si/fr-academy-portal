@@ -1,10 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import {
     HardHat, UserCheck, UserX, Award, Users, FileSpreadsheet, Plus,
-    Upload, Download, Search, RefreshCw, Eye, Edit2, Trash2, X, Check,
+    Upload, Download, Search, RefreshCw, Eye, Edit2, Trash2, X,
     AlertCircle, ChevronLeft, ChevronRight, ChevronUp, ChevronDown,
-    Building2, MapPin, GraduationCap, Calendar, FileText, CheckCircle2,
-    CalendarDays, School, Layers, BadgeCheck, AlertTriangle
+    CheckCircle2, AlertTriangle
 } from 'lucide-react';
 
 const MandorApp = () => {

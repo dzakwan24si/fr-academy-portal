@@ -1049,7 +1049,6 @@ class AsistenController extends Controller
             }
 
             // Live counts from Database Asisten (tab Monitoring Asisten)
-            $culledCountFromDb = 0;
             $resignCount = 0;
             $eksisCount = 0;
             $posPC = 0;
@@ -1071,7 +1070,8 @@ class AsistenController extends Controller
                 $isEksis = ($ket === 'eksis' || $ket === 'aktif' || str_contains($ket, 'eksis') || str_contains($ket, 'aktif')) && !$isCulled && !$isResign;
 
                 if ($isCulled) {
-                    $culledCountFromDb++;
+                    // Culled trainee tidak dihitung di status resign/eksis
+                    continue;
                 } elseif ($isResign) {
                     $resignCount++;
                 } elseif ($isEksis) {
@@ -1105,15 +1105,12 @@ class AsistenController extends Controller
                 }
             }
 
-            // Derive Trainee & Culled: If records exist in tab Monitoring Asisten, take counts from DB Asisten dynamically
+            // Derive Trainee & Culled:
+            // Trainee mengambil nilai maksimum dari Master Batch atau Database Asisten
+            // Culled murni berasal dari data Master Monitoring Alumni (asisten_program_monitoring)
             $asistenCountInDb = count($matchingAsisten);
-            if ($asistenCountInDb > 0) {
-                $trainee = max((int) $prog->jumlah_trainee, $asistenCountInDb);
-                $culled = $culledCountFromDb > 0 ? $culledCountFromDb : (int) $prog->jumlah_culled;
-            } else {
-                $trainee = (int) $prog->jumlah_trainee;
-                $culled = (int) $prog->jumlah_culled;
-            }
+            $trainee = $asistenCountInDb > 0 ? max((int) $prog->jumlah_trainee, $asistenCountInDb) : (int) $prog->jumlah_trainee;
+            $culled = (int) $prog->jumlah_culled;
 
             $passed = max(0, $trainee - $culled);
 
@@ -1730,6 +1727,11 @@ class AsistenController extends Controller
         $headerMap = [];
         foreach ($firstRow as $idx => $cell) {
             $c = strtolower(trim((string) $cell));
+            // Abaikan kolom persentase agar tidak menimpa kolom jumlah (misal % Culled vs Jumlah Culled)
+            if (str_contains($c, '%') || str_contains($c, 'persen') || str_contains($c, 'percent') || str_contains($c, 'pct')) {
+                continue;
+            }
+
             $clean = str_replace(['_', '-', '%', ' ', '(', ')'], '', $c);
             if ($clean === 'no') {
                 $headerMap['no'] = $idx;
@@ -1747,7 +1749,7 @@ class AsistenController extends Controller
                 $headerMap['tahun_lulus'] = $idx;
             } elseif (str_contains($clean, 'trainee')) {
                 $headerMap['jumlah_trainee'] = $idx;
-            } elseif (str_contains($clean, 'culled') || str_contains($clean, 'gagal')) {
+            } elseif (str_contains($clean, 'culled') || str_contains($clean, 'gagal') || str_contains($clean, 'cull')) {
                 $headerMap['jumlah_culled'] = $idx;
             }
         }
@@ -1755,11 +1757,11 @@ class AsistenController extends Controller
         $useHeaderMap = isset($headerMap['nama_program']);
         $totalCols = count($firstRow);
 
+        $maxExistingNo = ($mode === 'replace') ? 0 : (AsistenProgramMonitoring::max('no') ?? 0);
+
         $rows = [];
-        $rowNum = 1;
 
         foreach ($rawRows as $row) {
-            $rowNum++;
             if (empty(array_filter($row, fn ($v) => trim((string) $v) !== ''))) {
                 continue;
             }
@@ -1810,39 +1812,67 @@ class AsistenController extends Controller
             }
             $katProg = self::normalizeCategoryName($katProg, $kodeKat);
 
+            $assignedNo = null;
+            if (! empty($noVal) && is_numeric($noVal)) {
+                $val = (int) $noVal;
+                if ($mode === 'replace' || $val > $maxExistingNo) {
+                    $assignedNo = $val;
+                    if ($val > $maxExistingNo) {
+                        $maxExistingNo = $val;
+                    }
+                }
+            }
+            if ($assignedNo === null) {
+                $assignedNo = ++$maxExistingNo;
+            }
+
+            $cleanTrainee = preg_replace('/[^0-9]/', '', (string) $jmlTrainee);
+            $cleanCulled = preg_replace('/[^0-9]/', '', (string) $jmlCulled);
+
             $rows[] = [
-                'no' => ! empty($noVal) && is_numeric($noVal) ? (int) $noVal : $rowNum - 1,
+                'no' => $assignedNo,
                 'kode_kategori' => $kodeKat,
                 'kategori_program' => $katProg,
                 'nama_program' => $namaProg,
                 'tahun_rekrut' => ! empty($thnRekrut) && is_numeric($thnRekrut) ? (int) $thnRekrut : null,
                 'tahun_training' => ! empty($thnTraining) && is_numeric($thnTraining) ? (int) $thnTraining : null,
                 'tahun_lulus' => ! empty($thnLulus) && is_numeric($thnLulus) ? (int) $thnLulus : null,
-                'jumlah_trainee' => ! empty($jmlTrainee) && is_numeric($jmlTrainee) ? (int) $jmlTrainee : 0,
-                'jumlah_culled' => ! empty($jmlCulled) && is_numeric($jmlCulled) ? (int) $jmlCulled : 0,
+                'jumlah_trainee' => $cleanTrainee !== '' ? (int) $cleanTrainee : 0,
+                'jumlah_culled' => $cleanCulled !== '' ? (int) $cleanCulled : 0,
                 'created_at' => now(),
                 'updated_at' => now(),
             ];
         }
 
-        if ($mode === 'replace') {
-            AsistenProgramMonitoring::query()->delete();
-        }
+        DB::beginTransaction();
+        try {
+            if ($mode === 'replace') {
+                AsistenProgramMonitoring::query()->delete();
+            }
 
-        foreach (array_chunk($rows, 50) as $chunk) {
-            AsistenProgramMonitoring::insert($chunk);
+            foreach (array_chunk($rows, 50) as $chunk) {
+                AsistenProgramMonitoring::insert($chunk);
+            }
+
+            DB::commit();
+        } catch (\Throwable $e) {
+            if (DB::transactionLevel() > 0) {
+                DB::rollBack();
+            }
+            return response()->json(['status' => 'error', 'message' => 'Gagal menyimpan data import: '.$e->getMessage()], 500);
         }
 
         ActivityLog::log(
             'Import',
             'Monitoring Alumni',
-            'Mengimport '.count($rows).' data batch program dari file '.$file->getClientOriginalName(),
+            'Mengimpor '.count($rows).' data batch program via file '.$file->getClientOriginalName().($mode === 'replace' ? ' (mode: replace)' : ' (mode: append)'),
             ['filename' => $file->getClientOriginalName(), 'count' => count($rows), 'mode' => $mode]
         );
 
+        $modeLabel = $mode === 'replace' ? 'seluruh data lama ditimpa' : 'ditambahkan ke data yang ada';
         return response()->json([
             'status' => 'success',
-            'message' => 'Berhasil mengimpor '.count($rows).' data batch program!',
+            'message' => 'Berhasil mengimpor '.count($rows).' data batch program ('.$modeLabel.').',
         ]);
     }
 

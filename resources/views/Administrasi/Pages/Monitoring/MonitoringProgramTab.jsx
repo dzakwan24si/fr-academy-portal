@@ -1,9 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-    GraduationCap, Users, UserCheck, UserX, UserMinus, Search,
-    Download, Upload, RefreshCw, ChevronUp, ChevronDown, Award,
-    Building2, Eye, X, CheckCircle2, AlertCircle, FileSpreadsheet,
-    Shield, Briefcase, Filter, BarChart3, Layers
+    GraduationCap, Users, Search, Download, Upload,
+    RefreshCw, X, AlertCircle, FileSpreadsheet, Filter, BarChart3
 } from 'lucide-react';
 
 const CATEGORY_TABS = [
@@ -40,6 +38,7 @@ export default function MonitoringProgramTab({ initialViewMode = 'batch', standa
     // Import Modal
     const [importModalOpen, setImportModalOpen] = useState(false);
     const [importFile, setImportFile] = useState(null);
+    const [importMode, setImportMode] = useState('append'); // 'append' | 'replace'
     const [importing, setImporting] = useState(false);
     const [importMessage, setImportMessage] = useState(null);
 
@@ -152,7 +151,7 @@ export default function MonitoringProgramTab({ initialViewMode = 'batch', standa
 
         const form = new FormData();
         form.append('file', importFile);
-        form.append('mode', 'replace');
+        form.append('mode', importMode);
 
         try {
             const res = await fetch('/administrasi/monitoring-lulusan/api/import', {
@@ -248,6 +247,7 @@ export default function MonitoringProgramTab({ initialViewMode = 'batch', standa
                         type="button"
                         onClick={() => {
                             setImportFile(null);
+                            setImportMode('append');
                             setImportMessage(null);
                             setImportModalOpen(true);
                         }}
@@ -812,14 +812,50 @@ export default function MonitoringProgramTab({ initialViewMode = 'batch', standa
                                 </label>
                                 <input
                                     type="file"
-                                    accept=".csv,.txt"
+                                    accept=".csv,.txt,.xlsx"
                                     onChange={(e) => setImportFile(e.target.files[0])}
                                     className="w-full text-xs text-gray-600 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-[#4B6A34] hover:file:bg-emerald-100 cursor-pointer border border-gray-300 rounded-xl p-1"
                                     required
                                 />
                                 <p className="text-[11px] text-gray-400 mt-1.5">
-                                    Format: CSV dengan delimiter koma (,) atau titik koma (;). Mendukung 21 kolom standar.
+                                    Format: CSV dengan delimiter koma (,) atau titik koma (;), atau Excel (.xlsx).
                                 </p>
+                            </div>
+
+                            {/* Mode Import */}
+                            <div>
+                                <label className="block text-xs font-semibold text-gray-700 mb-1.5">Mode Import</label>
+                                <div className="grid grid-cols-2 gap-3">
+                                    <label className={`p-3 rounded-xl border cursor-pointer text-xs transition ${
+                                        importMode === 'append' ? 'border-[#4B6A34] bg-emerald-50/50 text-[#4B6A34] font-semibold' : 'border-gray-200 text-gray-600'
+                                    }`}>
+                                        <input
+                                            type="radio"
+                                            name="programImportMode"
+                                            value="append"
+                                            checked={importMode === 'append'}
+                                            onChange={() => setImportMode('append')}
+                                            className="mr-2"
+                                        />
+                                        <span>Tambah Data (Append)</span>
+                                        <p className="text-[10px] text-gray-400 mt-1 font-normal">Menambahkan baris baru tanpa menghapus data batch yang ada</p>
+                                    </label>
+
+                                    <label className={`p-3 rounded-xl border cursor-pointer text-xs transition ${
+                                        importMode === 'replace' ? 'border-rose-500 bg-rose-50/50 text-rose-700 font-semibold' : 'border-gray-200 text-gray-600'
+                                    }`}>
+                                        <input
+                                            type="radio"
+                                            name="programImportMode"
+                                            value="replace"
+                                            checked={importMode === 'replace'}
+                                            onChange={() => setImportMode('replace')}
+                                            className="mr-2"
+                                        />
+                                        <span>Timpa Semua (Replace)</span>
+                                        <p className="text-[10px] text-gray-400 mt-1 font-normal">Menghapus seluruh data batch lama dan mengganti dengan file baru</p>
+                                    </label>
+                                </div>
                             </div>
 
                             <div className="flex items-center justify-end gap-2.5 pt-2">

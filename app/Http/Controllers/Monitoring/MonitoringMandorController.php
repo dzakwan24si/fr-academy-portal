@@ -15,17 +15,15 @@ class MonitoringMandorController extends Controller
     }
 
     /**
-     * Base query skipping PALM and KANDIR placement as requested
+     * Base query skipping PALM and KANDIR placement as requested across all monitoring tabs
+     * (Pendidikan, Angkatan, per PT, Asal Daerah, Demografi Usia, dan KPI Stats).
      */
     private function baseMandorQuery()
     {
-        return Mandor::where(function ($q) {
-            $q->whereNull('penempatan')
-              ->orWhere(function ($sub) {
-                  $sub->whereRaw("UPPER(TRIM(penempatan)) NOT LIKE '%PALM%'")
-                      ->whereRaw("UPPER(TRIM(penempatan)) NOT LIKE '%KANDIR%'");
-              });
-        });
+        return Mandor::whereNotNull('penempatan')
+            ->where('penempatan', '!=', '')
+            ->whereRaw("COALESCE(REPLACE(REPLACE(UPPER(TRIM(penempatan)), '\r', ''), '\n', ''), '') NOT LIKE '%PALM%'")
+            ->whereRaw("COALESCE(REPLACE(REPLACE(UPPER(TRIM(penempatan)), '\r', ''), '\n', ''), '') NOT LIKE '%KANDIR%'");
     }
 
     /**
@@ -64,11 +62,8 @@ class MonitoringMandorController extends Controller
             }
         }
 
-        // Chart selected year (defaults to the latest selected year, or 'all')
-        $chartYear = $request->input('chart_year');
-        if (!$chartYear || (!in_array($chartYear, $selectedYears) && $chartYear !== 'all')) {
-            $chartYear = end($selectedYears) ?: (string)date('Y');
-        }
+        // Chart selected year (always aggregates across all selected years)
+        $chartYear = 'all';
 
         // Base KPI summary across all data or filtered years
         $totalMandor = $this->baseMandorQuery()->count();
@@ -237,28 +232,15 @@ class MonitoringMandorController extends Controller
         $grandTotal['pct_exist'] = $grandTotal['total'] > 0 ? round(($grandTotal['exist'] / $grandTotal['total']) * 100) : 0;
         $grandTotal['pct_resign'] = $grandTotal['total'] > 0 ? round(($grandTotal['resign'] / $grandTotal['total']) * 100) : 0;
 
-        // Chart data according to $chartYear
+        // Chart data across all selected years
         $chartData = [];
         foreach ($matrix as $row) {
-            $k = $row['kebun'];
-            if ($chartYear === 'all') {
-                $e = $row['total_exist'];
-                $r = $row['total_resign'];
-                $pctE = $row['pct_exist'];
-                $pctR = $row['pct_resign'];
-            } else {
-                $yData = $row['years'][$chartYear] ?? ['exist' => 0, 'resign' => 0, 'pct_exist' => 0, 'pct_resign' => 0];
-                $e = $yData['exist'];
-                $r = $yData['resign'];
-                $pctE = $yData['pct_exist'];
-                $pctR = $yData['pct_resign'];
-            }
             $chartData[] = [
-                'name' => $k,
-                'exist' => $e,
-                'resign' => $r,
-                'pct_exist' => $pctE,
-                'pct_resign' => $pctR,
+                'name' => $row['kebun'],
+                'exist' => $row['total_exist'],
+                'resign' => $row['total_resign'],
+                'pct_exist' => $row['pct_exist'],
+                'pct_resign' => $row['pct_resign'],
             ];
         }
 
@@ -356,30 +338,37 @@ class MonitoringMandorController extends Controller
             ];
         }
 
-        // Chart per angkatan for $chartYear (defaults to latest selected year)
-        $effectiveChartYear = $chartYear === 'all' ? (end($years) ?: (string)date('Y')) : $chartYear;
+        // Chart per angkatan across all selected $years
         $chartData = [];
-        $targetYearData = collect($resultYears)->firstWhere('year', $effectiveChartYear);
-        if ($targetYearData) {
-            foreach ($targetYearData['rows'] as $r) {
-                $tot = $r['total_exist'] + $r['total_resign'];
-                $pctE = $tot > 0 ? round(($r['total_exist'] / $tot) * 100) : 0;
-                $pctR = $tot > 0 ? round(($r['total_resign'] / $tot) * 100) : 0;
-                $chartData[] = [
-                    'name' => $r['angkatan'],
-                    'exist' => $r['total_exist'],
-                    'resign' => $r['total_resign'],
-                    'pct_exist' => $pctE,
-                    'pct_resign' => $pctR,
-                ];
+        $angkatanAgg = [];
+        foreach ($resultYears as $yData) {
+            foreach ($yData['rows'] as $r) {
+                $name = count($years) > 1 ? ($yData['year'] . ' - ' . $r['angkatan']) : $r['angkatan'];
+                if (!isset($angkatanAgg[$name])) {
+                    $angkatanAgg[$name] = ['exist' => 0, 'resign' => 0];
+                }
+                $angkatanAgg[$name]['exist'] += $r['total_exist'];
+                $angkatanAgg[$name]['resign'] += $r['total_resign'];
             }
+        }
+        foreach ($angkatanAgg as $name => $d) {
+            $tot = $d['exist'] + $d['resign'];
+            $pctE = $tot > 0 ? round(($d['exist'] / $tot) * 100) : 0;
+            $pctR = $tot > 0 ? round(($d['resign'] / $tot) * 100) : 0;
+            $chartData[] = [
+                'name' => $name,
+                'exist' => $d['exist'],
+                'resign' => $d['resign'],
+                'pct_exist' => $pctE,
+                'pct_resign' => $pctR,
+            ];
         }
 
         return [
             'kebun_list' => $kebunList,
             'years_data' => $resultYears,
             'chart_data' => $chartData,
-            'chart_year' => $effectiveChartYear,
+            'chart_year' => 'all',
         ];
     }
 
@@ -404,7 +393,7 @@ class MonitoringMandorController extends Controller
             ELSE 'SMA'
         END";
 
-        $effectiveYear = $chartYear === 'all' ? (end($years) ?: (string)date('Y')) : $chartYear;
+        $displayYear = count($years) === 1 ? $years[0] : (count($years) > 0 ? implode(', ', $years) : (string)date('Y'));
 
         $records = $this->baseMandorQuery()
             ->select(
@@ -413,7 +402,7 @@ class MonitoringMandorController extends Controller
                 DB::raw("SUM({$this->isExistSql()}) as exist_count"),
                 DB::raw("SUM({$this->isResignSql()}) as resign_count")
             )
-            ->where('tahun_angkatan', $effectiveYear)
+            ->whereIn('tahun_angkatan', $years)
             ->whereNotNull('penempatan')
             ->where('penempatan', '!=', '')
             ->groupBy('penempatan', DB::raw("{$eduCaseSql}"))
@@ -496,12 +485,49 @@ class MonitoringMandorController extends Controller
             ];
         }
 
+        // Campus / School breakdown per education level (S1, D1/D4, SMA)
+        $campusRecords = $this->baseMandorQuery()
+            ->whereNotNull('asal_kampus')
+            ->where('asal_kampus', '!=', '')
+            ->whereIn('tahun_angkatan', $years)
+            ->select(
+                DB::raw("{$eduCaseSql} as edu_level"),
+                'asal_kampus',
+                DB::raw("COUNT(*) as total"),
+                DB::raw("SUM({$this->isExistSql()}) as exist_count"),
+                DB::raw("SUM({$this->isResignSql()}) as resign_count")
+            )
+            ->groupBy(DB::raw("{$eduCaseSql}"), 'asal_kampus')
+            ->orderByDesc('total')
+            ->orderBy('asal_kampus', 'asc')
+            ->get();
+
+        $campusData = [
+            'SMA' => [],
+            'D1/D4' => [],
+            'S1' => [],
+        ];
+
+        foreach ($campusRecords as $cr) {
+            $lvl = $cr->edu_level ?: 'SMA';
+            if (!isset($campusData[$lvl])) {
+                $campusData[$lvl] = [];
+            }
+            $campusData[$lvl][] = [
+                'name' => trim($cr->asal_kampus),
+                'total' => (int)$cr->total,
+                'exist' => (int)$cr->exist_count,
+                'resign' => (int)$cr->resign_count,
+            ];
+        }
+
         return [
-            'year' => $effectiveYear,
+            'year' => $displayYear,
             'rows' => $rows,
             'totals' => $totals,
             'chart_data' => $chartDataD1D4,
             'chart_level' => 'D1/D4',
+            'campus_data' => $campusData,
         ];
     }
 
@@ -615,31 +641,45 @@ class MonitoringMandorController extends Controller
             ];
         }
 
-        // Chart for $chartYear
+        // Chart for selected $years (aggregate across all selected years)
         $chartData = [];
-        $effectiveChartYear = $chartYear === 'all' ? (end($years) ?: (string)date('Y')) : $chartYear;
-        $targetYear = collect($yearsData)->firstWhere('year', $effectiveChartYear);
-        if ($targetYear) {
-            foreach ($targetYear['rows'] as $r) {
-                $chartData[] = [
-                    'name' => $r['region'],
-                    'exist' => $r['exist'],
-                    'resign' => $r['resign'],
-                    'pct_exist' => $r['pct_exist'],
-                    'pct_resign' => $r['pct_resign'],
-                ];
+        $regionTotals = [
+            'SUMATERA' => ['exist' => 0, 'resign' => 0, 'total' => 0],
+            'KALBAR' => ['exist' => 0, 'resign' => 0, 'total' => 0],
+            'NON SUMATERA' => ['exist' => 0, 'resign' => 0, 'total' => 0],
+        ];
+        foreach ($yearsData as $yData) {
+            foreach ($yData['rows'] as $r) {
+                $reg = $r['region'];
+                if (isset($regionTotals[$reg])) {
+                    $regionTotals[$reg]['exist'] += $r['exist'];
+                    $regionTotals[$reg]['resign'] += $r['resign'];
+                    $regionTotals[$reg]['total'] += $r['total'];
+                }
             }
+        }
+        foreach ($regionTotals as $reg => $d) {
+            $tot = $d['total'];
+            $pctE = $tot > 0 ? round(($d['exist'] / $tot) * 100) : 0;
+            $pctR = $tot > 0 ? round(($d['resign'] / $tot) * 100) : 0;
+            $chartData[] = [
+                'name' => $reg,
+                'exist' => $d['exist'],
+                'resign' => $d['resign'],
+                'pct_exist' => $pctE,
+                'pct_resign' => $pctR,
+            ];
         }
 
         return [
             'years_data' => $yearsData,
             'chart_data' => $chartData,
-            'chart_year' => $effectiveChartYear,
+            'chart_year' => 'all',
         ];
     }
 
     /**
-     * Tab 5: Demografi Usia
+     * Tab 5: Demografi Usia (Eksklusi PALM dan KANDIR secara ketat)
      */
     private function aggregateDemografiUsia(array $years)
     {
@@ -667,7 +707,15 @@ class MonitoringMandorController extends Controller
             ->groupBy(DB::raw("{$ageCaseSql}"))
             ->get();
 
-        $brackets = ['18-20', '21-23', '24-26', '27-29', '30-32', '33-36', '>36'];
+        $brackets = [
+            '18 - 20 Tahun' => '18-20',
+            '21 - 23 Tahun' => '21-23',
+            '24 - 26 Tahun' => '24-26',
+            '27 - 29 Tahun' => '27-29',
+            '30 - 32 Tahun' => '30-32',
+            '33 - 36 Tahun' => '33-36',
+        ];
+
         $lookup = [];
         $totalAll = 0;
         $totalExistAll = 0;
@@ -684,25 +732,29 @@ class MonitoringMandorController extends Controller
             $totalResignAll += (int)$r->resign_count;
         }
 
+        if (($lookup['>36']['total'] ?? 0) > 0) {
+            $brackets['> 36 Tahun'] = '>36';
+        }
+
         $existRows = [];
         $resignRows = [];
 
-        foreach ($brackets as $b) {
-            $e = $lookup[$b]['exist'] ?? 0;
-            $r = $lookup[$b]['resign'] ?? 0;
-            $t = $lookup[$b]['total'] ?? ($e + $r);
+        foreach ($brackets as $label => $key) {
+            $e = $lookup[$key]['exist'] ?? 0;
+            $r = $lookup[$key]['resign'] ?? 0;
+            $t = $lookup[$key]['total'] ?? ($e + $r);
 
             $pctExistOfCategory = $totalExistAll > 0 ? round(($e / $totalExistAll) * 100, 1) : 0;
             $pctResignOfCategory = $totalResignAll > 0 ? round(($r / $totalResignAll) * 100, 1) : 0;
 
             $existRows[] = [
-                'umur' => $b,
+                'umur' => $label,
                 'total' => $e,
                 'persentase' => $pctExistOfCategory,
             ];
 
             $resignRows[] = [
-                'umur' => $b,
+                'umur' => $label,
                 'total' => $r,
                 'persentase' => $pctResignOfCategory,
             ];

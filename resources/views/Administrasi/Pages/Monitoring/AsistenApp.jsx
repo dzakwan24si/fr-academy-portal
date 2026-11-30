@@ -3,8 +3,8 @@ import {
     Users, UserCheck, UserX, Award, Briefcase, FileSpreadsheet, Plus,
     Upload, Download, Search, RefreshCw, Eye, Edit2, Trash2, X, Check,
     AlertCircle, ChevronLeft, ChevronRight, ChevronUp, ChevronDown,
-    Building2, MapPin, GraduationCap, Calendar, ShieldCheck, HeartPulse,
-    AlertTriangle, FileText, CheckCircle2, Phone, Mail, Home, CreditCard
+    Building2, GraduationCap, ShieldCheck,
+    AlertTriangle, FileText, CheckCircle2
 } from 'lucide-react';
 
 const ASISTEN_SECTIONS = [

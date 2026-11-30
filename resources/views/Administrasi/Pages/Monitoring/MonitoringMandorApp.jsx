@@ -19,14 +19,13 @@ import {
     TrendingUp,
     MapPin,
     GraduationCap,
-    Calendar,
     Filter,
     RefreshCw,
-    FileSpreadsheet,
     Building2,
     Layers,
     Award
 } from 'lucide-react';
+import ExcelFilterDropdown from './Components/ExcelFilterDropdown.jsx';
 
 const TABS = [
     { id: 'pt', label: 'Exist Vs Resign : PT', icon: Building2 },
@@ -44,20 +43,16 @@ export default function MonitoringMandorApp() {
 
     // Filter states
     const [selectedYears, setSelectedYears] = useState([]);
-    const [chartYear, setChartYear] = useState('');
     const [eduFilterLevel, setEduFilterLevel] = useState('D1/D4'); // for tab 3 chart
 
-    // Fetch analytical data from backend
-    const fetchData = async (yearsToFetch = null, currentChartYear = null) => {
+    // Fetch analytical data from backend based on global selected years
+    const fetchData = async (yearsToFetch = null) => {
         setLoading(true);
         setError(null);
         try {
             const params = new URLSearchParams();
             if (yearsToFetch && yearsToFetch.length > 0) {
                 params.append('years', yearsToFetch.join(','));
-            }
-            if (currentChartYear) {
-                params.append('chart_year', currentChartYear);
             }
 
             const res = await fetch(`/administrasi/monitoring-mandor/api/data?${params.toString()}`, {
@@ -75,7 +70,6 @@ export default function MonitoringMandorApp() {
             if (json.success) {
                 setData(json);
                 setSelectedYears(json.meta.selected_years || []);
-                setChartYear(json.meta.chart_year || '');
             } else {
                 throw new Error(json.message || 'Gagal memproses data');
             }
@@ -94,34 +88,20 @@ export default function MonitoringMandorApp() {
     // Quick Year Presets
     const availableYears = data?.meta?.available_years || [];
 
+    const handleApplyYears = (newYears) => {
+        setSelectedYears(newYears);
+        fetchData(newYears);
+    };
+
     const handleSelectAllYears = () => {
         setSelectedYears(availableYears);
-        fetchData(availableYears, chartYear);
+        fetchData(availableYears);
     };
 
     const handleSelectLast3Years = () => {
         const last3 = availableYears.slice(-3);
         setSelectedYears(last3);
-        fetchData(last3, last3[last3.length - 1] || 'all');
-    };
-
-    const handleToggleYear = (yr) => {
-        let updated;
-        if (selectedYears.includes(yr)) {
-            if (selectedYears.length === 1) return; // Keep at least one
-            updated = selectedYears.filter(y => y !== yr);
-        } else {
-            updated = [...selectedYears, yr].sort();
-        }
-        setSelectedYears(updated);
-        const newChartYear = updated.includes(chartYear) ? chartYear : (updated[updated.length - 1] || 'all');
-        setChartYear(newChartYear);
-        fetchData(updated, newChartYear);
-    };
-
-    const handleChartYearChange = (yr) => {
-        setChartYear(yr);
-        fetchData(selectedYears, yr);
+        fetchData(last3);
     };
 
     // Custom Tooltip for Dual-Axis Combo Charts
@@ -165,7 +145,7 @@ export default function MonitoringMandorApp() {
 
                 <div className="flex flex-wrap items-center gap-2">
                     <button
-                        onClick={() => fetchData(selectedYears, chartYear)}
+                        onClick={() => fetchData(selectedYears)}
                         disabled={loading}
                         className="inline-flex items-center gap-2 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-all disabled:opacity-50"
                         title="Segarkan Data"
@@ -269,28 +249,29 @@ export default function MonitoringMandorApp() {
             {/* Multi-Year Global Filter Bar (Active for Tab 1, 2, 3, 4) */}
             {activeTab !== 'usia' && (
                 <div className="bg-white px-5 py-3.5 rounded-2xl border border-slate-100 shadow-xs flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 flex-wrap">
                         <div className="flex items-center gap-1.5 text-xs font-bold text-slate-600">
-                            <Filter className="w-3.5 h-3.5 text-slate-400" />
-                            <span>Tahun Angkatan:</span>
+                            <Filter className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>Filter Tahun Angkatan:</span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                            {availableYears.map(yr => {
-                                const isSelected = selectedYears.includes(yr);
-                                return (
-                                    <button
-                                        key={yr}
-                                        onClick={() => handleToggleYear(yr)}
-                                        className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
-                                            isSelected
-                                                ? 'bg-emerald-700 text-white shadow-xs'
-                                                : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
-                                        }`}
-                                    >
-                                        {yr}
-                                    </button>
-                                );
-                            })}
+                        
+                        <ExcelFilterDropdown
+                            label="Tahun"
+                            items={availableYears.map(yr => ({ id: yr, label: `Tahun ${yr}` }))}
+                            selected={selectedYears}
+                            onApply={handleApplyYears}
+                        />
+
+                        {/* Badges of selected years */}
+                        <div className="flex flex-wrap items-center gap-1">
+                            {selectedYears.map(yr => (
+                                <span
+                                    key={yr}
+                                    className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                >
+                                    {yr}
+                                </span>
+                            ))}
                         </div>
                     </div>
 
@@ -335,8 +316,6 @@ export default function MonitoringMandorApp() {
                         <TabExistResignPT
                             data={data.tab1}
                             selectedYears={selectedYears}
-                            chartYear={chartYear}
-                            onChartYearChange={handleChartYearChange}
                             CustomTooltip={CustomComboTooltip}
                         />
                     )}
@@ -345,8 +324,6 @@ export default function MonitoringMandorApp() {
                         <TabExistResignAngkatan
                             data={data.tab2}
                             selectedYears={selectedYears}
-                            chartYear={chartYear}
-                            onChartYearChange={handleChartYearChange}
                             CustomTooltip={CustomComboTooltip}
                         />
                     )}
@@ -355,8 +332,6 @@ export default function MonitoringMandorApp() {
                         <TabExistResignPendidikan
                             data={data.tab3}
                             selectedYears={selectedYears}
-                            chartYear={chartYear}
-                            onChartYearChange={handleChartYearChange}
                             eduFilterLevel={eduFilterLevel}
                             setEduFilterLevel={setEduFilterLevel}
                             CustomTooltip={CustomComboTooltip}
@@ -367,8 +342,6 @@ export default function MonitoringMandorApp() {
                         <TabExistResignDaerah
                             data={data.tab4}
                             selectedYears={selectedYears}
-                            chartYear={chartYear}
-                            onChartYearChange={handleChartYearChange}
                             CustomTooltip={CustomComboTooltip}
                         />
                     )}
@@ -385,7 +358,7 @@ export default function MonitoringMandorApp() {
 // -----------------------------------------------------------------------------------------
 // TAB 1: Exist Vs Resign per PT
 // -----------------------------------------------------------------------------------------
-function TabExistResignPT({ data, selectedYears, chartYear, onChartYearChange, CustomTooltip }) {
+function TabExistResignPT({ data, selectedYears, CustomTooltip }) {
     if (!data) return null;
     const { matrix, totals_per_year, grand_total, chart_data } = data;
 
@@ -401,34 +374,6 @@ function TabExistResignPT({ data, selectedYears, chartYear, onChartYearChange, C
                         <p className="text-xs text-slate-500">
                             Menampilkan perbandingan jumlah mandor aktif (Hijau) vs resign (Merah) beserta persentasenya
                         </p>
-                    </div>
-
-                    {/* Chart Year Pill Switcher */}
-                    <div className="flex items-center gap-1.5 bg-slate-50 p-1 rounded-xl border border-slate-200">
-                        <span className="text-[11px] font-bold text-slate-400 px-2 uppercase">Tahun Grafik:</span>
-                        {selectedYears.map(yr => (
-                            <button
-                                key={yr}
-                                onClick={() => onChartYearChange(yr)}
-                                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
-                                    chartYear === yr
-                                        ? 'bg-[#509c38] text-white shadow-xs'
-                                        : 'text-slate-600 hover:text-slate-900'
-                                }`}
-                            >
-                                {yr}
-                            </button>
-                        ))}
-                        <button
-                            onClick={() => onChartYearChange('all')}
-                            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
-                                chartYear === 'all'
-                                    ? 'bg-[#509c38] text-white shadow-xs'
-                                    : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                        >
-                            Total / Akumulasi
-                        </button>
                     </div>
                 </div>
 
@@ -625,7 +570,7 @@ function TabExistResignPT({ data, selectedYears, chartYear, onChartYearChange, C
 // -----------------------------------------------------------------------------------------
 // TAB 2: Exist Vs Resign per Angkatan
 // -----------------------------------------------------------------------------------------
-function TabExistResignAngkatan({ data, selectedYears, chartYear, onChartYearChange, CustomTooltip }) {
+function TabExistResignAngkatan({ data, selectedYears, CustomTooltip }) {
     if (!data) return null;
     const { kebun_list, years_data, chart_data } = data;
 
@@ -641,23 +586,6 @@ function TabExistResignAngkatan({ data, selectedYears, chartYear, onChartYearCha
                         <p className="text-xs text-slate-500">
                             Perbandingan kelulusan tiap batch angkatan (PMT) pada tahun terpilih
                         </p>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 bg-slate-50 p-1 rounded-xl border border-slate-200">
-                        <span className="text-[11px] font-bold text-slate-400 px-2 uppercase">Pilih Tahun:</span>
-                        {selectedYears.map(yr => (
-                            <button
-                                key={yr}
-                                onClick={() => onChartYearChange(yr)}
-                                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
-                                    chartYear === yr
-                                        ? 'bg-[#509c38] text-white shadow-xs'
-                                        : 'text-slate-600 hover:text-slate-900'
-                                }`}
-                            >
-                                {yr}
-                            </button>
-                        ))}
                     </div>
                 </div>
 
@@ -826,9 +754,9 @@ function TabExistResignAngkatan({ data, selectedYears, chartYear, onChartYearCha
 // -----------------------------------------------------------------------------------------
 // TAB 3: Exist Vs Resign per Pendidikan
 // -----------------------------------------------------------------------------------------
-function TabExistResignPendidikan({ data, selectedYears, chartYear, onChartYearChange, eduFilterLevel, setEduFilterLevel, CustomTooltip }) {
+function TabExistResignPendidikan({ data, selectedYears, eduFilterLevel, setEduFilterLevel, CustomTooltip }) {
     if (!data) return null;
-    const { year, rows, totals } = data;
+    const { year, rows, totals, campus_data } = data;
 
     // Filter chart data by selected education level (SMA, D1/D4, S1)
     const chartData = useMemo(() => {
@@ -847,6 +775,16 @@ function TabExistResignPendidikan({ data, selectedYears, chartYear, onChartYearC
         });
     }, [rows, eduFilterLevel]);
 
+    // Campus / School list for current education level
+    const campusList = useMemo(() => {
+        if (!campus_data || !campus_data[eduFilterLevel]) return [];
+        return campus_data[eduFilterLevel];
+    }, [campus_data, eduFilterLevel]);
+
+    const isSchool = eduFilterLevel === 'SMA';
+    const cardTitle = isSchool ? 'ASAL SEKOLAH' : 'ASAL UNIVERSITAS';
+    const badgeText = `${campusList.length} ${isSchool ? 'Sekolah' : 'Kampus'}`;
+
     return (
         <div className="space-y-6">
             {/* Chart Section */}
@@ -861,41 +799,20 @@ function TabExistResignPendidikan({ data, selectedYears, chartYear, onChartYearC
                         </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3">
-                        {/* Education Level Switcher */}
-                        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
-                            {['SMA', 'D1/D4', 'S1'].map(lvl => (
-                                <button
-                                    key={lvl}
-                                    onClick={() => setEduFilterLevel(lvl)}
-                                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
-                                        eduFilterLevel === lvl
-                                            ? 'bg-blue-600 text-white shadow-xs'
-                                            : 'text-slate-600 hover:text-slate-900'
-                                    }`}
-                                >
-                                    {lvl}
-                                </button>
-                            ))}
-                        </div>
-
-                        {/* Year Switcher */}
-                        <div className="flex items-center gap-1 bg-slate-50 p-1 rounded-xl border border-slate-200">
-                            <span className="text-[11px] font-bold text-slate-400 px-2 uppercase">Tahun:</span>
-                            {selectedYears.map(yr => (
-                                <button
-                                    key={yr}
-                                    onClick={() => onChartYearChange(yr)}
-                                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
-                                        chartYear === yr
-                                            ? 'bg-[#509c38] text-white shadow-xs'
-                                            : 'text-slate-600 hover:text-slate-900'
-                                    }`}
-                                >
-                                    {yr}
-                                </button>
-                            ))}
-                        </div>
+                    <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                        {['SMA', 'D1/D4', 'S1'].map(lvl => (
+                            <button
+                                key={lvl}
+                                onClick={() => setEduFilterLevel(lvl)}
+                                className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+                                    eduFilterLevel === lvl
+                                        ? 'bg-blue-600 text-white shadow-xs'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                            >
+                                {lvl}
+                            </button>
+                        ))}
                     </div>
                 </div>
 
@@ -952,6 +869,94 @@ function TabExistResignPendidikan({ data, selectedYears, chartYear, onChartYearC
                         </ComposedChart>
                     </ResponsiveContainer>
                 </div>
+            </div>
+
+            {/* ASAL UNIVERSITAS / SEKOLAH CARD (Matching User Reference Image) */}
+            <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-xs space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                    <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                            <GraduationCap className="w-5 h-5 text-emerald-700" />
+                        </div>
+                        <div>
+                            <h2 className="text-base font-extrabold text-slate-800 tracking-wide uppercase">
+                                {cardTitle}
+                            </h2>
+                            <p className="text-xs text-slate-500">
+                                Distribusi asal institusi pendidikan mandor untuk jenjang {eduFilterLevel}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="px-3 py-1 rounded-full text-xs font-bold border border-emerald-300 text-emerald-700 bg-emerald-50/70 shadow-2xs">
+                        {badgeText}
+                    </div>
+                </div>
+
+                {campusList.length === 0 ? (
+                    <div className="py-12 text-center text-slate-400 text-xs">
+                        Tidak ada data asal {isSchool ? 'sekolah' : 'kampus'} yang tercatat untuk jenjang {eduFilterLevel} pada tahun angkatan terpilih.
+                    </div>
+                ) : (
+                    <div className="overflow-y-auto max-h-[420px] pr-2">
+                        <div style={{ height: Math.max(260, campusList.length * 44) }}>
+                            <ResponsiveContainer width="100%" height="100%">
+                                <BarChart
+                                    layout="vertical"
+                                    data={campusList}
+                                    margin={{ top: 10, right: 30, left: 10, bottom: 10 }}
+                                >
+                                    <CartesianGrid strokeDasharray="3 3" horizontal={false} vertical={true} stroke="#f1f5f9" />
+                                    <XAxis type="number" allowDecimals={false} stroke="#94a3b8" fontSize={11} />
+                                    <YAxis
+                                        type="category"
+                                        dataKey="name"
+                                        width={240}
+                                        stroke="#334155"
+                                        fontSize={11}
+                                        fontWeight={600}
+                                        tickLine={false}
+                                        axisLine={false}
+                                    />
+                                    <Tooltip
+                                        content={({ active, payload }) => {
+                                            if (active && payload && payload.length) {
+                                                const item = payload[0].payload;
+                                                return (
+                                                    <div className="bg-slate-900/95 backdrop-blur-xs text-white p-3 rounded-xl shadow-xl border border-slate-700 text-xs space-y-1.5 min-w-[200px]">
+                                                        <div className="font-bold text-slate-100 border-b border-slate-700 pb-1">
+                                                            {item.name}
+                                                        </div>
+                                                        <div className="flex justify-between items-center text-slate-300">
+                                                            <span>Total Lulusan:</span>
+                                                            <span className="font-bold text-emerald-400">{item.total} orang</span>
+                                                        </div>
+                                                        <div className="flex justify-between items-center text-slate-300">
+                                                            <span>Status Exist (Aktif):</span>
+                                                            <span className="font-bold text-green-400">{item.exist} orang</span>
+                                                        </div>
+                                                        <div className="flex justify-between items-center text-slate-300">
+                                                            <span>Status Resign:</span>
+                                                            <span className="font-bold text-rose-400">{item.resign} orang</span>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            }
+                                            return null;
+                                        }}
+                                    />
+                                    <Bar
+                                        dataKey="total"
+                                        name="Jumlah Lulusan"
+                                        fill="#649942"
+                                        radius={[0, 8, 8, 0]}
+                                        barSize={20}
+                                    />
+                                </BarChart>
+                            </ResponsiveContainer>
+                        </div>
+                    </div>
+                )}
             </div>
 
             {/* Table Section */}
@@ -1061,7 +1066,7 @@ function TabExistResignPendidikan({ data, selectedYears, chartYear, onChartYearC
 // -----------------------------------------------------------------------------------------
 // TAB 4: Exist Vs Resign per Asal Daerah
 // -----------------------------------------------------------------------------------------
-function TabExistResignDaerah({ data, selectedYears, chartYear, onChartYearChange, CustomTooltip }) {
+function TabExistResignDaerah({ data, selectedYears, CustomTooltip }) {
     if (!data) return null;
     const { years_data, chart_data } = data;
 
@@ -1077,23 +1082,6 @@ function TabExistResignDaerah({ data, selectedYears, chartYear, onChartYearChang
                         <p className="text-xs text-slate-500">
                             Distribusi wilayah (Sumatera, Kalbar, Non-Sumatera) berdasarkan data kolom Wilayah
                         </p>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 bg-slate-50 p-1 rounded-xl border border-slate-200">
-                        <span className="text-[11px] font-bold text-slate-400 px-2 uppercase">Pilih Tahun:</span>
-                        {selectedYears.map(yr => (
-                            <button
-                                key={yr}
-                                onClick={() => onChartYearChange(yr)}
-                                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
-                                    chartYear === yr
-                                        ? 'bg-[#509c38] text-white shadow-xs'
-                                        : 'text-slate-600 hover:text-slate-900'
-                                }`}
-                            >
-                                {yr}
-                            </button>
-                        ))}
                     </div>
                 </div>
 
