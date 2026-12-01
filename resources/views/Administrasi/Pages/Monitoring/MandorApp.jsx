@@ -6,6 +6,18 @@ import {
     CheckCircle2, AlertTriangle
 } from 'lucide-react';
 
+const formatRupiah = (val) => {
+    if (val === null || val === undefined || val === '') return '-';
+    const num = Number(val);
+    if (Number.isNaN(num)) return '-';
+    return new Intl.NumberFormat('id-ID', {
+        style: 'currency',
+        currency: 'IDR',
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0,
+    }).format(num);
+};
+
 const MandorApp = () => {
     // Data State
     const [data, setData] = useState([]);
@@ -60,14 +72,17 @@ const MandorApp = () => {
         asal_rekrut: '',
         wilayah: '',
         penempatan: '',
+        kebun_saat_ini: '',
         jabatan: '',
+        jabatan_saat_ini: '',
+        upah_kerja: '',
+        hke: '',
         pendidikan: '',
         angkatan: '',
         tahun_angkatan: '',
         status: 'Aktif',
         tanggal_resign: '',
         determinate: '',
-        jb: '',
         asal_kampus: '',
         keterangan: '',
     });
@@ -185,14 +200,17 @@ const MandorApp = () => {
             asal_rekrut: '',
             wilayah: '',
             penempatan: '',
+            kebun_saat_ini: '',
             jabatan: '',
+            jabatan_saat_ini: '',
+            upah_kerja: '',
+            hke: '',
             pendidikan: '',
             angkatan: '',
             tahun_angkatan: new Date().getFullYear(),
             status: 'Aktif',
             tanggal_resign: '',
             determinate: '',
-            jb: '',
             asal_kampus: '',
             keterangan: '',
         });
@@ -211,14 +229,17 @@ const MandorApp = () => {
             asal_rekrut: item.asal_rekrut || '',
             wilayah: item.wilayah || '',
             penempatan: item.penempatan || '',
+            kebun_saat_ini: item.kebun_saat_ini || '',
             jabatan: item.jabatan || '',
+            jabatan_saat_ini: item.jabatan_saat_ini || '',
+            upah_kerja: item.upah_kerja ?? '',
+            hke: item.hke ?? '',
             pendidikan: item.pendidikan || '',
             angkatan: item.angkatan || '',
             tahun_angkatan: item.tahun_angkatan || '',
             status: item.status || 'Aktif',
             tanggal_resign: item.tanggal_resign || '',
             determinate: item.determinate || '',
-            jb: item.jb || '',
             asal_kampus: item.asal_kampus || '',
             keterangan: item.keterangan || '',
         });
@@ -557,7 +578,7 @@ const MandorApp = () => {
                             type="text"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder="Cari nama mandor, penempatan, asal rekrut, jabatan, kampus..."
+                            placeholder="Cari nama mandor, penempatan, kebun saat ini, asal rekrut, jabatan, jabatan saat ini, kampus..."
                             className="w-full pl-10 pr-4 py-2 bg-gray-50 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#4B6A34] focus:bg-white transition"
                         />
                     </div>
@@ -720,14 +741,17 @@ const MandorApp = () => {
                                 <th className="py-3 px-3">ASAL REKRUT</th>
                                 <th className="py-3 px-3">WILAYAH</th>
                                 <th className="py-3 px-3">PENEMPATAN</th>
+                                <th className="py-3 px-3 whitespace-nowrap">KEBUN SAAT INI</th>
                                 <th className="py-3 px-3">JABATAN</th>
+                                <th className="py-3 px-3 whitespace-nowrap">JABATAN SAAT INI</th>
+                                <th className="py-3 px-3 whitespace-nowrap text-right">UPAH KERJA</th>
+                                <th className="py-3 px-3 whitespace-nowrap text-center">HKE</th>
                                 <th className="py-3 px-3">PENDIDIKAN</th>
                                 <th className="py-3 px-3">ANGKATAN</th>
                                 <th className="py-3 px-3 text-center">TAHUN</th>
                                 <th className="py-3 px-3 text-center">STATUS</th>
                                 <th className="py-3 px-3">TGL RESIGN</th>
                                 <th className="py-3 px-3">DETERMINATE</th>
-                                <th className="py-3 px-3">JB</th>
                                 <th className="py-3 px-3">ASAL KAMPUS</th>
                                 <th className="py-3 px-4 text-center w-28">AKSI</th>
                             </tr>
@@ -735,7 +759,7 @@ const MandorApp = () => {
                         <tbody className="divide-y divide-gray-100">
                             {loading ? (
                                 <tr>
-                                    <td colSpan="17" className="py-12 text-center text-gray-500">
+                                    <td colSpan="20" className="py-12 text-center text-gray-500">
                                         <div className="flex items-center justify-center gap-2">
                                             <RefreshCw className="w-5 h-5 animate-spin text-[#4B6A34]" />
                                             <span>Memuat data mandor...</span>
@@ -744,7 +768,7 @@ const MandorApp = () => {
                                 </tr>
                             ) : data.length === 0 ? (
                                 <tr>
-                                    <td colSpan="17" className="py-12 text-center text-gray-400">
+                                    <td colSpan="20" className="py-12 text-center text-gray-400">
                                         <div className="flex flex-col items-center justify-center gap-2">
                                             <AlertCircle className="w-8 h-8 text-gray-300" />
                                             <p className="font-semibold text-gray-600">Tidak ada data Mandor yang ditemukan.</p>
@@ -784,8 +808,20 @@ const MandorApp = () => {
                                             <td className="py-3 px-3 text-gray-700 whitespace-nowrap font-medium">
                                                 {item.penempatan || '-'}
                                             </td>
+                                            <td className="py-3 px-3 text-gray-700 whitespace-nowrap">
+                                                {item.kebun_saat_ini || '-'}
+                                            </td>
                                             <td className="py-3 px-3 text-gray-600 whitespace-nowrap">
                                                 {item.jabatan || '-'}
+                                            </td>
+                                            <td className="py-3 px-3 text-gray-700 whitespace-nowrap">
+                                                {item.jabatan_saat_ini || '-'}
+                                            </td>
+                                            <td className="py-3 px-3 text-gray-700 font-medium whitespace-nowrap text-right tabular-nums">
+                                                {formatRupiah(item.upah_kerja)}
+                                            </td>
+                                            <td className="py-3 px-3 text-center font-medium text-gray-700 tabular-nums">
+                                                {item.hke !== null && item.hke !== undefined && item.hke !== '' ? item.hke : '-'}
                                             </td>
                                             <td className="py-3 px-3 text-gray-600">
                                                 {item.pendidikan || '-'}
@@ -812,9 +848,6 @@ const MandorApp = () => {
                                             </td>
                                             <td className="py-3 px-3 text-gray-600 whitespace-nowrap">
                                                 {item.determinate || '-'}
-                                            </td>
-                                            <td className="py-3 px-3 text-gray-600 whitespace-nowrap">
-                                                {item.jb || '-'}
                                             </td>
                                             <td className="py-3 px-3 text-gray-600 whitespace-nowrap">
                                                 {item.asal_kampus || '-'}
@@ -992,7 +1025,7 @@ const MandorApp = () => {
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 {/* Asal Rekrut */}
                                 <div>
                                     <label className="block text-xs font-semibold text-gray-700 mb-1">
@@ -1020,7 +1053,9 @@ const MandorApp = () => {
                                         className="w-full px-3.5 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4B6A34]/20 focus:border-[#4B6A34]"
                                     />
                                 </div>
+                            </div>
 
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 {/* Penempatan */}
                                 <div>
                                     <label className="block text-xs font-semibold text-gray-700 mb-1">
@@ -1031,6 +1066,20 @@ const MandorApp = () => {
                                         value={formData.penempatan}
                                         onChange={(e) => setFormData({ ...formData, penempatan: e.target.value })}
                                         placeholder="Contoh: USP / MKSS"
+                                        className="w-full px-3.5 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4B6A34]/20 focus:border-[#4B6A34]"
+                                    />
+                                </div>
+
+                                {/* Kebun Saat Ini */}
+                                <div>
+                                    <label className="block text-xs font-semibold text-gray-700 mb-1">
+                                        Kebun Saat Ini
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={formData.kebun_saat_ini}
+                                        onChange={(e) => setFormData({ ...formData, kebun_saat_ini: e.target.value })}
+                                        placeholder="Contoh: Kebun Sei Rampah"
                                         className="w-full px-3.5 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4B6A34]/20 focus:border-[#4B6A34]"
                                     />
                                 </div>
@@ -1049,6 +1098,60 @@ const MandorApp = () => {
                                         placeholder="Contoh: Mandor Panen / Mandor Rawat"
                                         className="w-full px-3.5 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4B6A34]/20 focus:border-[#4B6A34]"
                                     />
+                                </div>
+
+                                {/* Jabatan Saat Ini */}
+                                <div>
+                                    <label className="block text-xs font-semibold text-gray-700 mb-1">
+                                        Jabatan Saat Ini
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={formData.jabatan_saat_ini}
+                                        onChange={(e) => setFormData({ ...formData, jabatan_saat_ini: e.target.value })}
+                                        placeholder="Contoh: Mandor Panen / Asisten Lapangan"
+                                        className="w-full px-3.5 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4B6A34]/20 focus:border-[#4B6A34]"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                                {/* Upah Kerja */}
+                                <div>
+                                    <label className="block text-xs font-semibold text-gray-700 mb-1">
+                                        Upah Kerja (Rp)
+                                    </label>
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        step="any"
+                                        value={formData.upah_kerja}
+                                        onChange={(e) => setFormData({ ...formData, upah_kerja: e.target.value })}
+                                        placeholder="Contoh: 5000000"
+                                        className="w-full px-3.5 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4B6A34]/20 focus:border-[#4B6A34]"
+                                    />
+                                    {formErrors.upah_kerja && (
+                                        <p className="text-[11px] text-rose-600 mt-1">{formErrors.upah_kerja[0]}</p>
+                                    )}
+                                </div>
+
+                                {/* HKE */}
+                                <div>
+                                    <label className="block text-xs font-semibold text-gray-700 mb-1">
+                                        HKE (Hari Kerja Efektif)
+                                    </label>
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        step="1"
+                                        value={formData.hke}
+                                        onChange={(e) => setFormData({ ...formData, hke: e.target.value })}
+                                        placeholder="Contoh: 25"
+                                        className="w-full px-3.5 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4B6A34]/20 focus:border-[#4B6A34]"
+                                    />
+                                    {formErrors.hke && (
+                                        <p className="text-[11px] text-rose-600 mt-1">{formErrors.hke[0]}</p>
+                                    )}
                                 </div>
 
                                 {/* Pendidikan */}
@@ -1127,7 +1230,7 @@ const MandorApp = () => {
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 {/* Determinate */}
                                 <div>
                                     <label className="block text-xs font-semibold text-gray-700 mb-1">
@@ -1138,20 +1241,6 @@ const MandorApp = () => {
                                         value={formData.determinate}
                                         onChange={(e) => setFormData({ ...formData, determinate: e.target.value })}
                                         placeholder="Contoh: PKWT"
-                                        className="w-full px-3.5 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4B6A34]/20 focus:border-[#4B6A34]"
-                                    />
-                                </div>
-
-                                {/* JB */}
-                                <div>
-                                    <label className="block text-xs font-semibold text-gray-700 mb-1">
-                                        JB
-                                    </label>
-                                    <input
-                                        type="text"
-                                        value={formData.jb}
-                                        onChange={(e) => setFormData({ ...formData, jb: e.target.value })}
-                                        placeholder="Contoh: JB 1"
                                         className="w-full px-3.5 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4B6A34]/20 focus:border-[#4B6A34]"
                                     />
                                 </div>
@@ -1269,6 +1358,26 @@ const MandorApp = () => {
                                     <span className="font-semibold text-gray-900">{selectedItem.penempatan || '-'}</span>
                                 </div>
                                 <div>
+                                    <span className="text-gray-400 block text-[10px] uppercase font-bold">Kebun Saat Ini</span>
+                                    <span className="font-semibold text-gray-900">{selectedItem.kebun_saat_ini || '-'}</span>
+                                </div>
+                                <div>
+                                    <span className="text-gray-400 block text-[10px] uppercase font-bold">Jabatan</span>
+                                    <span className="font-semibold text-gray-900">{selectedItem.jabatan || '-'}</span>
+                                </div>
+                                <div>
+                                    <span className="text-gray-400 block text-[10px] uppercase font-bold">Jabatan Saat Ini</span>
+                                    <span className="font-semibold text-gray-900">{selectedItem.jabatan_saat_ini || '-'}</span>
+                                </div>
+                                <div>
+                                    <span className="text-gray-400 block text-[10px] uppercase font-bold">Upah Kerja</span>
+                                    <span className="font-semibold text-emerald-700">{formatRupiah(selectedItem.upah_kerja)}</span>
+                                </div>
+                                <div>
+                                    <span className="text-gray-400 block text-[10px] uppercase font-bold">HKE</span>
+                                    <span className="font-semibold text-gray-900">{selectedItem.hke !== null && selectedItem.hke !== undefined && selectedItem.hke !== '' ? `${selectedItem.hke} Hari` : '-'}</span>
+                                </div>
+                                <div>
                                     <span className="text-gray-400 block text-[10px] uppercase font-bold">Pendidikan</span>
                                     <span className="font-semibold text-gray-900">{selectedItem.pendidikan || '-'}</span>
                                 </div>
@@ -1287,10 +1396,6 @@ const MandorApp = () => {
                                 <div>
                                     <span className="text-gray-400 block text-[10px] uppercase font-bold">Determinate</span>
                                     <span className="font-semibold text-gray-900">{selectedItem.determinate || '-'}</span>
-                                </div>
-                                <div>
-                                    <span className="text-gray-400 block text-[10px] uppercase font-bold">JB</span>
-                                    <span className="font-semibold text-gray-900">{selectedItem.jb || '-'}</span>
                                 </div>
                             </div>
 
@@ -1325,7 +1430,7 @@ const MandorApp = () => {
                                 </div>
                                 <div>
                                     <h2 className="text-base font-bold text-gray-900">Import Data dari Excel / CSV</h2>
-                                    <p className="text-xs text-gray-400">Mendukung file .xlsx, .xls, atau .csv (16 kolom master)</p>
+                                    <p className="text-xs text-gray-400">Mendukung file .xlsx, .xls, atau .csv (20 kolom master)</p>
                                 </div>
                             </div>
                             <button

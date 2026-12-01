@@ -22,14 +22,17 @@ class Mandor extends Model
         'asal_rekrut',
         'wilayah',
         'penempatan',
+        'kebun_saat_ini',
         'jabatan',
+        'jabatan_saat_ini',
+        'upah_kerja',
+        'hke',
         'pendidikan',
         'angkatan',
         'tahun_angkatan',
         'status',
         'tanggal_resign',
         'determinate',
-        'jb',
         'asal_kampus',
         'keterangan',
     ];
@@ -37,6 +40,8 @@ class Mandor extends Model
     protected $casts = [
         'no' => 'integer',
         'usia' => 'integer',
+        'upah_kerja' => 'float',
+        'hke' => 'integer',
         'tahun_angkatan' => 'integer',
     ];
 

@@ -97,6 +97,11 @@ class MonitoringMandorController extends Controller
         // -------------------------------------------------------------
         $tab5 = $this->aggregateDemografiUsia($selectedYears);
 
+        // -------------------------------------------------------------
+        // TAB 6: Exist vs Resign per Jabatan & Persebaran Jabatan Saat Ini
+        // -------------------------------------------------------------
+        $tab6 = $this->aggregatePerJabatan($selectedYears);
+
         return response()->json([
             'success' => true,
             'meta' => [
@@ -116,6 +121,7 @@ class MonitoringMandorController extends Controller
             'tab3' => $tab3,
             'tab4' => $tab4,
             'tab5' => $tab5,
+            'tab6' => $tab6,
         ]);
     }
 
@@ -130,6 +136,16 @@ class MonitoringMandorController extends Controller
     private function isResignSql()
     {
         return "CASE WHEN LOWER(TRIM(status)) IN ('resign', 'keluar', 'determinate', 'phk') THEN 1 ELSE 0 END";
+    }
+
+    private function avgUpahSql(): string
+    {
+        return 'AVG(CASE WHEN upah_kerja IS NOT NULL AND upah_kerja > 0 THEN upah_kerja END)';
+    }
+
+    private function avgHkeSql(): string
+    {
+        return 'AVG(CASE WHEN hke IS NOT NULL AND hke > 0 THEN hke END)';
     }
 
     /**
@@ -160,12 +176,40 @@ class MonitoringMandorController extends Controller
             ->groupBy('penempatan', 'tahun_angkatan')
             ->get();
 
+        // Average wage & HKE grouped by penempatan across selected years
+        $kebunAverages = $this->baseMandorQuery()
+            ->select(
+                'penempatan',
+                DB::raw("{$this->avgUpahSql()} as avg_upah"),
+                DB::raw("{$this->avgHkeSql()} as avg_hke")
+            )
+            ->whereIn('tahun_angkatan', $years)
+            ->whereNotNull('penempatan')
+            ->where('penempatan', '!=', '')
+            ->groupBy('penempatan')
+            ->get()
+            ->keyBy('penempatan');
+
+        $overallAvg = $this->baseMandorQuery()
+            ->whereIn('tahun_angkatan', $years)
+            ->select(
+                DB::raw("{$this->avgUpahSql()} as avg_upah"),
+                DB::raw("{$this->avgHkeSql()} as avg_hke")
+            )
+            ->first();
+
         $matrix = [];
         $totalsPerYear = [];
         foreach ($years as $y) {
             $totalsPerYear[$y] = ['exist' => 0, 'resign' => 0, 'total' => 0];
         }
-        $grandTotal = ['exist' => 0, 'resign' => 0, 'total' => 0];
+        $grandTotal = [
+            'exist' => 0,
+            'resign' => 0,
+            'total' => 0,
+            'avg_upah' => $overallAvg && $overallAvg->avg_upah !== null ? round((float)$overallAvg->avg_upah) : null,
+            'avg_hke' => $overallAvg && $overallAvg->avg_hke !== null ? round((float)$overallAvg->avg_hke, 1) : null,
+        ];
 
         // Indexed lookup: [kebun][year] = data
         $lookup = [];
@@ -178,6 +222,7 @@ class MonitoringMandorController extends Controller
         }
 
         foreach ($kebunList as $kebun) {
+            $avgObj = $kebunAverages->get($kebun);
             $row = [
                 'kebun' => $kebun,
                 'years' => [],
@@ -186,6 +231,8 @@ class MonitoringMandorController extends Controller
                 'total' => 0,
                 'pct_exist' => 0,
                 'pct_resign' => 0,
+                'avg_upah' => $avgObj && $avgObj->avg_upah !== null ? round((float)$avgObj->avg_upah) : null,
+                'avg_hke' => $avgObj && $avgObj->avg_hke !== null ? round((float)$avgObj->avg_hke, 1) : null,
             ];
 
             foreach ($years as $y) {
@@ -772,6 +819,131 @@ class MonitoringMandorController extends Controller
                 'percentage' => $totalResignAll > 0 ? 100 : 0,
             ],
             'grand_total' => $totalAll,
+        ];
+    }
+
+    /**
+     * Tab 6: Exist vs Resign berdasarkan Jabatan Awal (kolom jabatan)
+     * & Persebaran Jabatan Saat Ini khusus Mandor Exist (kolom jabatan_saat_ini).
+     */
+    private function aggregatePerJabatan(array $years)
+    {
+        // 1. Perbandingan Jabatan Awal (Exist vs Resign)
+        $jabatanExpr = "UPPER(TRIM(jabatan))";
+        $records = $this->baseMandorQuery()
+            ->whereIn('tahun_angkatan', $years)
+            ->whereNotNull('jabatan')
+            ->whereRaw("TRIM(jabatan) != ''")
+            ->select(
+                DB::raw("{$jabatanExpr} as jabatan_name"),
+                DB::raw("SUM({$this->isExistSql()}) as exist_count"),
+                DB::raw("SUM({$this->isResignSql()}) as resign_count"),
+                DB::raw("COUNT(*) as total_count")
+            )
+            ->groupBy(DB::raw("{$jabatanExpr}"))
+            ->orderByDesc('total_count')
+            ->orderBy('jabatan_name', 'asc')
+            ->get();
+
+        $emptyJabatanCount = $this->baseMandorQuery()
+            ->whereIn('tahun_angkatan', $years)
+            ->where(function ($q) {
+                $q->whereNull('jabatan')
+                    ->orWhereRaw("TRIM(jabatan) = ''");
+            })
+            ->count();
+
+        $rows = [];
+        $totExist = 0;
+        $totResign = 0;
+
+        foreach ($records as $r) {
+            $e = (int)$r->exist_count;
+            $res = (int)$r->resign_count;
+            $tot = $e + $res;
+            if ($tot === 0) {
+                $tot = (int)$r->total_count;
+            }
+            $pctE = $tot > 0 ? round(($e / $tot) * 100) : 0;
+            $pctR = $tot > 0 ? round(($res / $tot) * 100) : 0;
+
+            $rows[] = [
+                'name' => $r->jabatan_name,
+                'exist' => $e,
+                'resign' => $res,
+                'total' => $tot,
+                'pct_exist' => $pctE,
+                'pct_resign' => $pctR,
+            ];
+
+            $totExist += $e;
+            $totResign += $res;
+        }
+
+        $grandTot = $totExist + $totResign;
+        $totals = [
+            'exist' => $totExist,
+            'resign' => $totResign,
+            'total' => $grandTot,
+            'pct_exist' => $grandTot > 0 ? round(($totExist / $grandTot) * 100) : 0,
+            'pct_resign' => $grandTot > 0 ? round(($totResign / $grandTot) * 100) : 0,
+        ];
+
+        // 2. Persebaran Jabatan Saat Ini (Khusus Mandor Exist)
+        $jabatanSaatIniExpr = "UPPER(TRIM(jabatan_saat_ini))";
+        $currentQuery = $this->baseMandorQuery()
+            ->whereIn('tahun_angkatan', $years)
+            ->whereRaw($this->isExistSql());
+
+        $totalExistFiltered = (clone $currentQuery)->count();
+
+        $currentRecords = (clone $currentQuery)
+            ->whereNotNull('jabatan_saat_ini')
+            ->whereRaw("TRIM(jabatan_saat_ini) != ''")
+            ->select(
+                DB::raw("{$jabatanSaatIniExpr} as jabatan_name"),
+                DB::raw("COUNT(*) as total_count"),
+                DB::raw("{$this->avgUpahSql()} as avg_upah")
+            )
+            ->groupBy(DB::raw("{$jabatanSaatIniExpr}"))
+            ->orderByDesc('total_count')
+            ->orderBy('jabatan_name', 'asc')
+            ->get();
+
+        $overallCurrentAvg = (clone $currentQuery)
+            ->whereNotNull('jabatan_saat_ini')
+            ->whereRaw("TRIM(jabatan_saat_ini) != ''")
+            ->select(DB::raw("{$this->avgUpahSql()} as avg_upah"))
+            ->first();
+
+        $populatedCurrentTotal = 0;
+        foreach ($currentRecords as $cr) {
+            $populatedCurrentTotal += (int)$cr->total_count;
+        }
+        $emptyCurrentCount = max(0, $totalExistFiltered - $populatedCurrentTotal);
+
+        $currentRows = [];
+        foreach ($currentRecords as $cr) {
+            $cnt = (int)$cr->total_count;
+            $currentRows[] = [
+                'name' => $cr->jabatan_name,
+                'total' => $cnt,
+                'persentase' => $populatedCurrentTotal > 0 ? round(($cnt / $populatedCurrentTotal) * 100, 1) : 0,
+                'avg_upah' => $cr->avg_upah !== null ? round((float)$cr->avg_upah) : null,
+            ];
+        }
+
+        return [
+            'rows' => $rows,
+            'totals' => $totals,
+            'empty_jabatan_count' => $emptyJabatanCount,
+            'current_exist' => [
+                'rows' => $currentRows,
+                'total_populated' => $populatedCurrentTotal,
+                'total_exist' => $totalExistFiltered,
+                'empty_count' => $emptyCurrentCount,
+                'avg_upah' => $overallCurrentAvg && $overallCurrentAvg->avg_upah !== null ? round((float)$overallCurrentAvg->avg_upah) : null,
+            ],
         ];
     }
 }

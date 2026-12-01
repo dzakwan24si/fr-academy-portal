@@ -23,7 +23,8 @@ import {
     RefreshCw,
     Building2,
     Layers,
-    Award
+    Award,
+    Briefcase
 } from 'lucide-react';
 import ExcelFilterDropdown from './Components/ExcelFilterDropdown.jsx';
 
@@ -32,8 +33,28 @@ const TABS = [
     { id: 'angkatan', label: 'Exist Vs Resign : Angkatan', icon: Layers },
     { id: 'pendidikan', label: 'Exist Vs Resign : Pendidikan', icon: GraduationCap },
     { id: 'daerah', label: 'Exist Vs Resign : Asal Daerah', icon: MapPin },
+    { id: 'jabatan', label: 'Exist Vs Resign : Jabatan', icon: Briefcase },
     { id: 'usia', label: 'Demografi Usia', icon: Users },
 ];
+
+const formatRupiah = (val) => {
+    if (val === null || val === undefined || val === '') return '-';
+    const num = Number(val);
+    if (Number.isNaN(num)) return '-';
+    return new Intl.NumberFormat('id-ID', {
+        style: 'currency',
+        currency: 'IDR',
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0,
+    }).format(num);
+};
+
+const formatAvgHke = (val) => {
+    if (val === null || val === undefined || val === '') return '-';
+    const num = Number(val);
+    if (Number.isNaN(num)) return '-';
+    return Number.isInteger(num) ? `${num}` : num.toFixed(1);
+};
 
 export default function MonitoringMandorApp() {
     const [activeTab, setActiveTab] = useState('pt');
@@ -346,6 +367,13 @@ export default function MonitoringMandorApp() {
                         />
                     )}
 
+                    {activeTab === 'jabatan' && (
+                        <TabExistResignJabatan
+                            data={data.tab6}
+                            selectedYears={selectedYears}
+                        />
+                    )}
+
                     {activeTab === 'usia' && (
                         <TabDemografiUsia data={data.tab5} />
                     )}
@@ -468,6 +496,9 @@ function TabExistResignPT({ data, selectedYears, CustomTooltip }) {
                                 <th colSpan={5} className="px-3 py-2 text-center font-bold border border-slate-300 bg-[#1d4ed8]">
                                     Total / Akumulasi
                                 </th>
+                                <th colSpan={2} className="px-3 py-2 text-center font-bold border border-slate-300 bg-[#0f766e]">
+                                    Rata-Rata Kebun
+                                </th>
                             </tr>
 
                             {/* Metric Tier Headers */}
@@ -486,6 +517,8 @@ function TabExistResignPT({ data, selectedYears, CustomTooltip }) {
                                 <th className="px-2.5 py-2 text-center border border-slate-300 w-14 bg-[#93c5fd]">Total</th>
                                 <th className="px-2 py-2 text-center border border-slate-300 w-16 bg-[#93c5fd]">%Exist</th>
                                 <th className="px-2 py-2 text-center border border-slate-300 w-16 bg-[#93c5fd]">%Resign</th>
+                                <th className="px-3 py-2 text-center border border-slate-300 min-w-[120px] bg-teal-100 text-teal-900 whitespace-nowrap">Avg Upah Kerja</th>
+                                <th className="px-2.5 py-2 text-center border border-slate-300 min-w-[85px] bg-teal-100 text-teal-900 whitespace-nowrap">Avg HKE</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
@@ -533,6 +566,12 @@ function TabExistResignPT({ data, selectedYears, CustomTooltip }) {
                                     <td className="px-2 py-2 text-center border border-slate-200 font-bold text-rose-700 bg-blue-50/30">
                                         {row.pct_resign}%
                                     </td>
+                                    <td className="px-3 py-2 text-right border border-slate-200 font-semibold text-teal-800 bg-teal-50/30 whitespace-nowrap tabular-nums">
+                                        {formatRupiah(row.avg_upah)}
+                                    </td>
+                                    <td className="px-2.5 py-2 text-center border border-slate-200 font-semibold text-teal-800 bg-teal-50/30 whitespace-nowrap tabular-nums">
+                                        {formatAvgHke(row.avg_hke)}
+                                    </td>
                                 </tr>
                             ))}
 
@@ -558,6 +597,12 @@ function TabExistResignPT({ data, selectedYears, CustomTooltip }) {
                                 <td className="px-2.5 py-2.5 text-center border border-slate-300 bg-[#93c5fd]">{grand_total.total}</td>
                                 <td className="px-2 py-2.5 text-center border border-slate-300 bg-[#93c5fd]">{grand_total.pct_exist}%</td>
                                 <td className="px-2 py-2.5 text-center border border-slate-300 bg-[#93c5fd]">{grand_total.pct_resign}%</td>
+                                <td className="px-3 py-2.5 text-right border border-slate-300 bg-teal-200/70 text-teal-950 whitespace-nowrap tabular-nums">
+                                    {formatRupiah(grand_total.avg_upah)}
+                                </td>
+                                <td className="px-2.5 py-2.5 text-center border border-slate-300 bg-teal-200/70 text-teal-950 whitespace-nowrap tabular-nums">
+                                    {formatAvgHke(grand_total.avg_hke)}
+                                </td>
                             </tr>
                         </tbody>
                     </table>
@@ -1360,6 +1405,297 @@ function TabDemografiUsia({ data }) {
                         </table>
                     </div>
                 </div>
+            </div>
+        </div>
+    );
+}
+
+// -----------------------------------------------------------------------------------------
+// TAB 6: Exist Vs Resign berdasarkan Jabatan Awal & Persebaran Jabatan Saat Ini (Exist)
+// -----------------------------------------------------------------------------------------
+function TabExistResignJabatan({ data, selectedYears }) {
+    if (!data) return null;
+    const { rows = [], totals = {}, empty_jabatan_count = 0, current_exist = {} } = data;
+    const currentRows = current_exist.rows || [];
+    const totalPopulatedCurrent = current_exist.total_populated || 0;
+    const emptyCurrentCount = current_exist.empty_count || 0;
+    const yearSummaryLabel = selectedYears?.length ? selectedYears.join(', ') : '-';
+
+    return (
+        <div className="space-y-6">
+            {/* BAGIAN 1 (ATAS): Perbandingan Jabatan Awal (Exist vs Resign) */}
+            <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-xs space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                    <div className="flex items-start gap-2.5">
+                        <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 mt-0.5">
+                            <Briefcase className="w-4 h-4 text-emerald-700" />
+                        </div>
+                        <div>
+                            <h2 className="text-base font-bold text-slate-800">
+                                Grafik Perbandingan Jabatan Awal : Exist vs Resign
+                            </h2>
+                            <p className="text-xs text-slate-500">
+                                Perbandingan jumlah mandor aktif (Hijau) vs resign (Merah) berdasarkan kolom jabatan awal untuk tahun angkatan {yearSummaryLabel}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        {empty_jabatan_count > 0 && (
+                            <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                                {empty_jabatan_count} data jabatan awal kosong
+                            </span>
+                        )}
+                        <span className="px-3 py-1 rounded-full text-xs font-bold border border-emerald-300 text-emerald-700 bg-emerald-50/70">
+                            {rows.length} Jabatan Awal
+                        </span>
+                    </div>
+                </div>
+
+                {rows.length === 0 ? (
+                    <div className="py-12 text-center text-slate-400 text-xs">
+                        Tidak ada data jabatan awal yang tercatat untuk tahun angkatan terpilih.
+                    </div>
+                ) : (
+                    <div className="overflow-y-auto max-h-[460px] pr-2">
+                        <div style={{ height: Math.max(300, rows.length * 46) }}>
+                            <ResponsiveContainer width="100%" height="100%">
+                                <BarChart
+                                    layout="vertical"
+                                    data={rows}
+                                    margin={{ top: 10, right: 30, left: 10, bottom: 10 }}
+                                >
+                                    <CartesianGrid strokeDasharray="3 3" horizontal={false} vertical={true} stroke="#f1f5f9" />
+                                    <XAxis type="number" allowDecimals={false} stroke="#94a3b8" fontSize={11} />
+                                    <YAxis
+                                        type="category"
+                                        dataKey="name"
+                                        width={230}
+                                        stroke="#334155"
+                                        fontSize={11}
+                                        fontWeight={600}
+                                        tickLine={false}
+                                        axisLine={false}
+                                    />
+                                    <Tooltip
+                                        content={({ active, payload }) => {
+                                            if (!active || !payload || !payload.length) return null;
+                                            const item = payload[0].payload;
+                                            return (
+                                                <div className="bg-slate-900/95 backdrop-blur-xs text-white p-3 rounded-xl shadow-xl border border-slate-700 text-xs space-y-1.5 min-w-[210px]">
+                                                    <div className="font-bold text-slate-100 border-b border-slate-700 pb-1">
+                                                        {item.name}
+                                                    </div>
+                                                    <div className="flex justify-between items-center text-slate-300">
+                                                        <span>Exist (Aktif):</span>
+                                                        <span className="font-bold text-green-400">
+                                                            {item.exist} orang ({item.pct_exist}%)
+                                                        </span>
+                                                    </div>
+                                                    <div className="flex justify-between items-center text-slate-300">
+                                                        <span>Resign:</span>
+                                                        <span className="font-bold text-rose-400">
+                                                            {item.resign} orang ({item.pct_resign}%)
+                                                        </span>
+                                                    </div>
+                                                    <div className="flex justify-between items-center text-slate-200 border-t border-slate-700 pt-1">
+                                                        <span>Total Jabatan Awal:</span>
+                                                        <span className="font-bold">{item.total} orang</span>
+                                                    </div>
+                                                </div>
+                                            );
+                                        }}
+                                    />
+                                    <Legend verticalAlign="top" height={34} iconType="circle" />
+                                    <Bar dataKey="exist" name="Exist (Aktif)" fill="#22c55e" radius={[0, 6, 6, 0]} barSize={14} />
+                                    <Bar dataKey="resign" name="Resign" fill="#ef4444" radius={[0, 6, 6, 0]} barSize={14} />
+                                </BarChart>
+                            </ResponsiveContainer>
+                        </div>
+                    </div>
+                )}
+            </div>
+
+            {/* Tabel Rekapitulasi Perbandingan Jabatan Awal */}
+            <div className="bg-white rounded-2xl border border-slate-100 shadow-xs overflow-hidden">
+                <div className="p-4 border-b border-slate-100">
+                    <h3 className="text-sm font-bold text-slate-800">Tabel Rekapitulasi Perbandingan Jabatan Awal (Exist vs Resign)</h3>
+                    <p className="text-xs text-slate-400">Menampilkan detail jumlah dan persentase exist vs resign pada setiap jabatan awal</p>
+                </div>
+
+                <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
+                    <table className="w-full text-xs text-slate-700 border-collapse">
+                        <thead className="sticky top-0 z-10">
+                            <tr className="bg-[#509c38] text-white font-bold">
+                                <th className="px-3 py-2.5 border border-[#43832f] text-center w-12">No</th>
+                                <th className="px-4 py-2.5 border border-[#43832f] text-left">Jabatan Awal</th>
+                                <th className="px-3 py-2.5 border border-[#43832f] text-center bg-emerald-700">Exist</th>
+                                <th className="px-3 py-2.5 border border-[#43832f] text-center bg-rose-700">Resign</th>
+                                <th className="px-3 py-2.5 border border-[#43832f] text-center">Total</th>
+                                <th className="px-3 py-2.5 border border-[#43832f] text-center bg-emerald-800">% Exist</th>
+                                <th className="px-3 py-2.5 border border-[#43832f] text-center bg-rose-800">% Resign</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {rows.length === 0 ? (
+                                <tr>
+                                    <td colSpan="7" className="px-4 py-8 text-center text-slate-400">
+                                        Tidak ada data jabatan awal yang tersedia.
+                                    </td>
+                                </tr>
+                            ) : (
+                                <>
+                                    {rows.map((r, idx) => (
+                                        <tr key={r.name} className="hover:bg-slate-50 transition-colors">
+                                            <td className="px-3 py-2 text-center border border-slate-200 text-slate-400 font-medium">{idx + 1}</td>
+                                            <td className="px-4 py-2 text-left font-bold border border-slate-200 text-slate-800">{r.name}</td>
+                                            <td className="px-3 py-2 text-center border border-slate-200 text-emerald-700 font-semibold">{r.exist}</td>
+                                            <td className="px-3 py-2 text-center border border-slate-200 text-rose-600 font-semibold">{r.resign}</td>
+                                            <td className="px-3 py-2 text-center border border-slate-200 font-bold text-slate-900">{r.total}</td>
+                                            <td className="px-3 py-2 text-center border border-slate-200 bg-emerald-50/40 text-emerald-700 font-bold">{r.pct_exist}%</td>
+                                            <td className="px-3 py-2 text-center border border-slate-200 bg-rose-50/40 text-rose-700 font-bold">{r.pct_resign}%</td>
+                                        </tr>
+                                    ))}
+                                    <tr className="bg-[#bfdbfe] font-extrabold text-[#1e3a8a] sticky bottom-0">
+                                        <td colSpan="2" className="px-4 py-2.5 text-center border border-slate-300">Total Keseluruhan</td>
+                                        <td className="px-3 py-2.5 text-center border border-slate-300">{totals.exist ?? 0}</td>
+                                        <td className="px-3 py-2.5 text-center border border-slate-300">{totals.resign ?? 0}</td>
+                                        <td className="px-3 py-2.5 text-center border border-slate-300">{totals.total ?? 0}</td>
+                                        <td className="px-3 py-2.5 text-center border border-slate-300">{totals.pct_exist ?? 0}%</td>
+                                        <td className="px-3 py-2.5 text-center border border-slate-300">{totals.pct_resign ?? 0}%</td>
+                                    </tr>
+                                </>
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            {/* BAGIAN 2 (BAWAH): Persebaran Jabatan Saat Ini (Khusus Mandor Exist) */}
+            <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-xs space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                    <div className="flex items-start gap-2.5">
+                        <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 mt-0.5">
+                            <UserCheck className="w-4 h-4 text-emerald-700" />
+                        </div>
+                        <div>
+                            <h2 className="text-base font-extrabold text-slate-800 tracking-wide uppercase">
+                                PERSEBARAN JABATAN SAAT INI (MANDOR EXIST)
+                            </h2>
+                            <p className="text-xs text-slate-500">
+                                Distribusi posisi/jabatan terkini dari {totalPopulatedCurrent} mandor yang berstatus Exist (aktif bekerja) pada tahun angkatan {yearSummaryLabel}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        {emptyCurrentCount > 0 && (
+                            <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                                {emptyCurrentCount} exist belum terisi
+                            </span>
+                        )}
+                        <span className="px-3 py-1 rounded-full text-xs font-bold border border-emerald-300 text-emerald-700 bg-emerald-50/70">
+                            {currentRows.length} Jabatan Saat Ini
+                        </span>
+                    </div>
+                </div>
+
+                {currentRows.length === 0 ? (
+                    <div className="py-12 text-center text-slate-400 text-xs">
+                        Belum ada data jabatan saat ini yang tercatat untuk mandor berstatus Exist pada tahun angkatan terpilih.
+                    </div>
+                ) : (
+                    <>
+                        <div className="overflow-y-auto max-h-[420px] pr-2">
+                            <div style={{ height: Math.max(260, currentRows.length * 42) }}>
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <BarChart
+                                        layout="vertical"
+                                        data={currentRows}
+                                        margin={{ top: 10, right: 30, left: 10, bottom: 10 }}
+                                    >
+                                        <CartesianGrid strokeDasharray="3 3" horizontal={false} vertical={true} stroke="#f1f5f9" />
+                                        <XAxis type="number" allowDecimals={false} stroke="#94a3b8" fontSize={11} />
+                                        <YAxis
+                                            type="category"
+                                            dataKey="name"
+                                            width={230}
+                                            stroke="#334155"
+                                            fontSize={11}
+                                            fontWeight={600}
+                                            tickLine={false}
+                                            axisLine={false}
+                                        />
+                                        <Tooltip
+                                            content={({ active, payload }) => {
+                                                if (!active || !payload || !payload.length) return null;
+                                                const item = payload[0].payload;
+                                                return (
+                                                    <div className="bg-slate-900/95 backdrop-blur-xs text-white p-3 rounded-xl shadow-xl border border-slate-700 text-xs space-y-1.5 min-w-[200px]">
+                                                        <div className="font-bold text-slate-100 border-b border-slate-700 pb-1">
+                                                            {item.name}
+                                                        </div>
+                                                        <div className="flex justify-between items-center text-slate-300">
+                                                            <span>Mandor Exist:</span>
+                                                            <span className="font-bold text-emerald-400">{item.total} orang</span>
+                                                        </div>
+                                                        <div className="flex justify-between items-center text-slate-300">
+                                                            <span>Persentase:</span>
+                                                            <span className="font-bold text-green-400">{item.persentase}%</span>
+                                                        </div>
+                                                        <div className="flex justify-between items-center text-slate-300 border-t border-slate-700 pt-1">
+                                                            <span>Avg Upah Kerja:</span>
+                                                            <span className="font-bold text-teal-300">{formatRupiah(item.avg_upah)}</span>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            }}
+                                        />
+                                        <Bar
+                                            dataKey="total"
+                                            name="Jumlah Mandor Exist"
+                                            fill="#649942"
+                                            radius={[0, 8, 8, 0]}
+                                            barSize={20}
+                                        />
+                                    </BarChart>
+                                </ResponsiveContainer>
+                            </div>
+                        </div>
+
+                        {/* Tabel Ringkasan Persebaran Jabatan Saat Ini */}
+                        <div className="pt-2 border-t border-slate-100 overflow-x-auto max-h-[340px] overflow-y-auto">
+                            <table className="w-full text-xs text-slate-700 border-collapse">
+                                <thead className="sticky top-0 z-10">
+                                    <tr className="bg-emerald-700 text-white font-bold">
+                                        <th className="px-3 py-2 text-center border border-emerald-800 w-12">No</th>
+                                        <th className="px-4 py-2 text-left border border-emerald-800">Jabatan Saat Ini</th>
+                                        <th className="px-3 py-2 text-center border border-emerald-800">Jumlah Exist</th>
+                                        <th className="px-3 py-2 text-center border border-emerald-800">Persentase</th>
+                                        <th className="px-3 py-2 text-right border border-emerald-800 bg-teal-700 whitespace-nowrap">Avg Upah Kerja</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {currentRows.map((cr, idx) => (
+                                        <tr key={cr.name} className="hover:bg-slate-50 transition-colors">
+                                            <td className="px-3 py-1.5 text-center border border-slate-200 text-slate-400 font-medium">{idx + 1}</td>
+                                            <td className="px-4 py-1.5 text-left font-bold border border-slate-200 text-slate-800">{cr.name}</td>
+                                            <td className="px-3 py-1.5 text-center font-semibold text-slate-800 border border-slate-200">{cr.total}</td>
+                                            <td className="px-3 py-1.5 text-center font-bold text-emerald-700 border border-slate-200">{cr.persentase}%</td>
+                                            <td className="px-3 py-1.5 text-right font-semibold text-teal-800 border border-slate-200 bg-teal-50/30 whitespace-nowrap tabular-nums">{formatRupiah(cr.avg_upah)}</td>
+                                        </tr>
+                                    ))}
+                                    <tr className="bg-emerald-100 font-extrabold text-emerald-950 sticky bottom-0">
+                                        <td colSpan="2" className="px-4 py-2 text-center border border-slate-300">Total Terdata</td>
+                                        <td className="px-3 py-2 text-center border border-slate-300">{totalPopulatedCurrent}</td>
+                                        <td className="px-3 py-2 text-center border border-slate-300">100%</td>
+                                        <td className="px-3 py-2 text-right border border-slate-300 bg-teal-200/70 text-teal-950 whitespace-nowrap tabular-nums">{formatRupiah(current_exist.avg_upah)}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </>
+                )}
             </div>
         </div>
     );

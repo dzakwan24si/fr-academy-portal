@@ -35,13 +35,14 @@ class MandorController extends Controller
             $query->where(function ($q) use ($search) {
                 $q->where('nama_lengkap', 'like', "%{$search}%")
                     ->orWhere('penempatan', 'like', "%{$search}%")
+                    ->orWhere('kebun_saat_ini', 'like', "%{$search}%")
                     ->orWhere('asal_rekrut', 'like', "%{$search}%")
                     ->orWhere('wilayah', 'like', "%{$search}%")
                     ->orWhere('jabatan', 'like', "%{$search}%")
+                    ->orWhere('jabatan_saat_ini', 'like', "%{$search}%")
                     ->orWhere('angkatan', 'like', "%{$search}%")
                     ->orWhere('asal_kampus', 'like', "%{$search}%")
-                    ->orWhere('determinate', 'like', "%{$search}%")
-                    ->orWhere('jb', 'like', "%{$search}%");
+                    ->orWhere('determinate', 'like', "%{$search}%");
             });
         }
 
@@ -85,7 +86,7 @@ class MandorController extends Controller
         // Sorting
         $sortBy = $request->input('sort_by', 'id');
         $sortDirection = $request->input('sort_direction', 'asc');
-        $allowedSort = ['id', 'no', 'nama_lengkap', 'usia', 'asal_rekrut', 'wilayah', 'penempatan', 'jabatan', 'pendidikan', 'angkatan', 'tahun_angkatan', 'status', 'tanggal_resign', 'determinate', 'jb', 'asal_kampus', 'created_at'];
+        $allowedSort = ['id', 'no', 'nama_lengkap', 'usia', 'asal_rekrut', 'wilayah', 'penempatan', 'kebun_saat_ini', 'jabatan', 'jabatan_saat_ini', 'upah_kerja', 'hke', 'pendidikan', 'angkatan', 'tahun_angkatan', 'status', 'tanggal_resign', 'determinate', 'asal_kampus', 'created_at'];
 
         if (! in_array($sortBy, $allowedSort)) {
             $sortBy = 'id';
@@ -141,28 +142,47 @@ class MandorController extends Controller
     }
 
     /**
-     * Store new Mandor record.
+     * Shared validation rules for creating and updating Mandor records.
      */
-    public function store(Request $request)
+    private function validationRules(): array
     {
-        $validator = Validator::make($request->all(), [
+        return [
             'nama_lengkap' => 'required|string|max:255',
             'ttl' => 'nullable|string|max:255',
             'usia' => 'nullable|integer|min:15|max:100',
             'asal_rekrut' => 'nullable|string|max:255',
             'wilayah' => 'nullable|string|max:100',
             'penempatan' => 'nullable|string|max:255',
+            'kebun_saat_ini' => 'nullable|string|max:255',
             'jabatan' => 'nullable|string|max:255',
+            'jabatan_saat_ini' => 'nullable|string|max:255',
+            'upah_kerja' => 'nullable|numeric|min:0',
+            'hke' => 'nullable|integer|min:0',
             'pendidikan' => 'nullable|string|max:255',
             'angkatan' => 'nullable|string|max:255',
             'tahun_angkatan' => 'nullable|integer|min:1990|max:2100',
             'status' => 'nullable|string|max:100',
             'tanggal_resign' => 'nullable|string|max:100',
             'determinate' => 'nullable|string|max:255',
-            'jb' => 'nullable|string|max:255',
             'asal_kampus' => 'nullable|string|max:255',
             'keterangan' => 'nullable|string',
-        ]);
+        ];
+    }
+
+    /**
+     * Store new Mandor record.
+     */
+    public function store(Request $request)
+    {
+        $payload = $request->all();
+        if (array_key_exists('upah_kerja', $payload)) {
+            $payload['upah_kerja'] = $this->parseCurrency($payload['upah_kerja']);
+        }
+        if (array_key_exists('hke', $payload)) {
+            $payload['hke'] = $this->parseInteger($payload['hke']);
+        }
+
+        $validator = Validator::make($payload, $this->validationRules());
 
         if ($validator->fails()) {
             return response()->json([
@@ -197,24 +217,15 @@ class MandorController extends Controller
     {
         $mandor = Mandor::findOrFail($id);
 
-        $validator = Validator::make($request->all(), [
-            'nama_lengkap' => 'required|string|max:255',
-            'ttl' => 'nullable|string|max:255',
-            'usia' => 'nullable|integer|min:15|max:100',
-            'asal_rekrut' => 'nullable|string|max:255',
-            'wilayah' => 'nullable|string|max:100',
-            'penempatan' => 'nullable|string|max:255',
-            'jabatan' => 'nullable|string|max:255',
-            'pendidikan' => 'nullable|string|max:255',
-            'angkatan' => 'nullable|string|max:255',
-            'tahun_angkatan' => 'nullable|integer|min:1990|max:2100',
-            'status' => 'nullable|string|max:100',
-            'tanggal_resign' => 'nullable|string|max:100',
-            'determinate' => 'nullable|string|max:255',
-            'jb' => 'nullable|string|max:255',
-            'asal_kampus' => 'nullable|string|max:255',
-            'keterangan' => 'nullable|string',
-        ]);
+        $payload = $request->all();
+        if (array_key_exists('upah_kerja', $payload)) {
+            $payload['upah_kerja'] = $this->parseCurrency($payload['upah_kerja']);
+        }
+        if (array_key_exists('hke', $payload)) {
+            $payload['hke'] = $this->parseInteger($payload['hke']);
+        }
+
+        $validator = Validator::make($payload, $this->validationRules());
 
         if ($validator->fails()) {
             return response()->json([
@@ -269,11 +280,11 @@ class MandorController extends Controller
     }
 
     /**
-     * Download Excel Template.
+     * Shared column headers for Excel template and export.
      */
-    public function downloadTemplate(): StreamedResponse
+    private function mandorHeaders(): array
     {
-        $headers = [
+        return [
             'NO',
             'NAMA LENGKAP',
             'TTL',
@@ -281,17 +292,28 @@ class MandorController extends Controller
             'ASAL REKRUT',
             'WILAYAH',
             'PENEMPATAN',
+            'KEBUN SAAT INI',
             'JABATAN',
+            'JABATAN SAAT INI',
+            'UPAH KERJA',
+            'HKE',
             'PENDIDIKAN',
             'ANGKATAN',
             'TAHUN ANGKATAN',
             'STATUS',
             'TANGGAL RESIGN',
             'DETERMINATE',
-            'JB',
             'ASAL KAMPUS',
             'KETERANGAN',
         ];
+    }
+
+    /**
+     * Download Excel Template.
+     */
+    public function downloadTemplate(): StreamedResponse
+    {
+        $headers = $this->mandorHeaders();
 
         $sampleRows = [
             [
@@ -302,14 +324,17 @@ class MandorController extends Controller
                 'Medan',
                 'SUMATERA',
                 'Kebun Sei Rampah',
+                'Kebun Sei Rampah',
                 'Mandor Panen',
+                'Mandor Panen',
+                5000000,
+                25,
                 'SMA',
                 'Batch 1',
                 2024,
                 'Aktif',
                 '',
                 'PKWT',
-                'JB 1',
                 'SMA Negeri 1 Medan',
                 'Contoh template',
             ],
@@ -321,14 +346,17 @@ class MandorController extends Controller
                 'Pekanbaru',
                 'SUMATERA',
                 'Kebun Tapung',
+                'Kebun Sei Galuh',
                 'Mandor Rawat',
+                'Asisten Lapangan',
+                6500000,
+                24,
                 'SMK',
                 'Batch 2',
                 2024,
                 'Resign',
                 '2024-10-01',
                 'PKWTT',
-                'JB 2',
                 'SMK Pertanian Riau',
                 'Contoh template resign',
             ],
@@ -349,13 +377,14 @@ class MandorController extends Controller
             $query->where(function ($q) use ($search) {
                 $q->where('nama_lengkap', 'like', "%{$search}%")
                     ->orWhere('penempatan', 'like', "%{$search}%")
+                    ->orWhere('kebun_saat_ini', 'like', "%{$search}%")
                     ->orWhere('asal_rekrut', 'like', "%{$search}%")
                     ->orWhere('wilayah', 'like', "%{$search}%")
                     ->orWhere('jabatan', 'like', "%{$search}%")
+                    ->orWhere('jabatan_saat_ini', 'like', "%{$search}%")
                     ->orWhere('angkatan', 'like', "%{$search}%")
                     ->orWhere('asal_kampus', 'like', "%{$search}%")
-                    ->orWhere('determinate', 'like', "%{$search}%")
-                    ->orWhere('jb', 'like', "%{$search}%");
+                    ->orWhere('determinate', 'like', "%{$search}%");
             });
         }
 
@@ -380,25 +409,7 @@ class MandorController extends Controller
 
         $records = $query->orderBy('no')->orderBy('id')->get();
 
-        $headers = [
-            'NO',
-            'NAMA LENGKAP',
-            'TTL',
-            'USIA',
-            'ASAL REKRUT',
-            'WILAYAH',
-            'PENEMPATAN',
-            'JABATAN',
-            'PENDIDIKAN',
-            'ANGKATAN',
-            'TAHUN ANGKATAN',
-            'STATUS',
-            'TANGGAL RESIGN',
-            'DETERMINATE',
-            'JB',
-            'ASAL KAMPUS',
-            'KETERANGAN',
-        ];
+        $headers = $this->mandorHeaders();
 
         $dataRows = [];
         $no = 1;
@@ -411,14 +422,17 @@ class MandorController extends Controller
                 $item->asal_rekrut ?? '',
                 $item->wilayah ?? '',
                 $item->penempatan ?? '',
+                $item->kebun_saat_ini ?? '',
                 $item->jabatan ?? '',
+                $item->jabatan_saat_ini ?? '',
+                $item->upah_kerja !== null ? (float) $item->upah_kerja : '',
+                $item->hke !== null ? (int) $item->hke : '',
                 $item->pendidikan ?? '',
                 $item->angkatan ?? '',
                 $item->tahun_angkatan ?? '',
                 $item->status ?? '',
                 $item->tanggal_resign ?? '',
                 $item->determinate ?? '',
-                $item->jb ?? '',
                 $item->asal_kampus ?? '',
                 $item->keterangan ?? '',
             ];
@@ -501,14 +515,17 @@ class MandorController extends Controller
             'asal_rekrut_2' => ['asalrekrut2', 'asalrekrutmen2', 'asalrekrut2nd'],
             'wilayah' => ['wilayah', 'daerah', 'region', 'asaldaerah', 'wilayahrekrut', 'wilayahrekrutmen'],
             'penempatan' => ['penempatan', 'lokasipenempatan', 'kebunpenempatan', 'unitpenempatan', 'kebun', 'unitkerja', 'ptpenempatan', 'pt'],
+            'kebun_saat_ini' => ['kebunsaatini', 'kebunsekarang', 'penempatansaatini', 'lokasisaatini', 'unitkerjasaatini', 'currentkebun'],
             'jabatan' => ['jabatan', 'posisi', 'role', 'leveljabatan'],
+            'jabatan_saat_ini' => ['jabatansaatini', 'jabatansekarang', 'posisisaatini', 'posisisekarang', 'currentjabatan', 'currentposition'],
+            'upah_kerja' => ['upahkerja', 'upah', 'gaji', 'gajipokok', 'nominalupah', 'salary', 'wage'],
+            'hke' => ['hke', 'harikerjaefektif', 'harikerja', 'jumlahhke', 'avghke'],
             'pendidikan' => ['pendidikan', 'jenjangpendidikan', 'tingkatpendidikan', 'pendidikanterakhir'],
             'angkatan' => ['angkatan', 'batch', 'gelombang', 'pmt'],
             'tahun_angkatan' => ['tahunangkatan', 'tahun', 'thnangkatan', 'thn'],
             'status' => ['status', 'statuskaryawan', 'statusmandor', 'keaktifan'],
             'tanggal_resign' => ['tanggalresign', 'tglresign', 'tanggalresigned', 'tglkeluar', 'tanggalkeluar', 'resigndate'],
             'determinate' => ['determinate', 'statusdeterminate', 'determinated', 'pkwt', 'statusikatan'],
-            'jb' => ['jb', 'jenisbeban', 'kategorijb', 'kodejb'],
             'asal_kampus' => ['asalkampus', 'kampus', 'universitas', 'sekolah', 'asalsekolah', 'univ', 'institusi', 'pendidikanasal'],
             'keterangan' => ['keterangan', 'ket', 'notes', 'catatan', 'remark', 'remarks'],
         ];
@@ -614,6 +631,10 @@ class MandorController extends Controller
             }
 
             $jabatan = trim((string) ($row[$columnIndices['jabatan'] ?? -1] ?? ''));
+            $kebunSaatIni = trim((string) ($row[$columnIndices['kebun_saat_ini'] ?? -1] ?? ''));
+            $jabatanSaatIni = trim((string) ($row[$columnIndices['jabatan_saat_ini'] ?? -1] ?? ''));
+            $upahKerja = $this->parseCurrency($row[$columnIndices['upah_kerja'] ?? -1] ?? null);
+            $hke = $this->parseInteger($row[$columnIndices['hke'] ?? -1] ?? null);
             $pendidikan = trim((string) ($row[$columnIndices['pendidikan'] ?? -1] ?? ''));
             $angkatan = trim((string) ($row[$columnIndices['angkatan'] ?? -1] ?? ''));
             $tahunAngkatan = $this->parseInteger($row[$columnIndices['tahun_angkatan'] ?? -1] ?? null);
@@ -625,7 +646,6 @@ class MandorController extends Controller
 
             $tanggalResign = trim((string) ($row[$columnIndices['tanggal_resign'] ?? -1] ?? ''));
             $determinate = trim((string) ($row[$columnIndices['determinate'] ?? -1] ?? ''));
-            $jb = trim((string) ($row[$columnIndices['jb'] ?? -1] ?? ''));
             $asalKampus = trim((string) ($row[$columnIndices['asal_kampus'] ?? -1] ?? ''));
             $keterangan = trim((string) ($row[$columnIndices['keterangan'] ?? -1] ?? ''));
 
@@ -637,14 +657,17 @@ class MandorController extends Controller
                 'asal_rekrut' => $asalRekrut ?: null,
                 'wilayah' => $wilayah ?: null,
                 'penempatan' => $penempatan ?: null,
+                'kebun_saat_ini' => $kebunSaatIni ?: null,
                 'jabatan' => $jabatan ?: null,
+                'jabatan_saat_ini' => $jabatanSaatIni ?: null,
+                'upah_kerja' => $upahKerja,
+                'hke' => $hke,
                 'pendidikan' => $pendidikan ?: null,
                 'angkatan' => $angkatan ?: null,
                 'tahun_angkatan' => $tahunAngkatan,
                 'status' => $status,
                 'tanggal_resign' => $tanggalResign ?: null,
                 'determinate' => $determinate ?: null,
-                'jb' => $jb ?: null,
                 'asal_kampus' => $asalKampus ?: null,
                 'keterangan' => $keterangan ?: null,
                 'created_at' => now(),
@@ -719,5 +742,53 @@ class MandorController extends Controller
         }
 
         return is_numeric($v) ? (int) $v : null;
+    }
+
+    /**
+     * Parse numeric currency/wage values from numbers or formatted strings (e.g. "Rp 5.000.000").
+     */
+    private function parseCurrency($value): ?float
+    {
+        if (empty($value) && $value !== '0' && $value !== 0) {
+            return null;
+        }
+        if (is_int($value) || is_float($value)) {
+            return $value >= 0 ? (float) $value : null;
+        }
+
+        $v = trim((string) $value);
+        if ($v === '' || $v === '-' || strtolower($v) === 'null') {
+            return null;
+        }
+
+        // Remove currency prefix and whitespace
+        $v = preg_replace('/[^\d.,-]/', '', $v);
+        if ($v === '' || $v === '-') {
+            return null;
+        }
+
+        // Handle thousand/decimal separators cleanly
+        if (preg_match('/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/', $v)) {
+            // Indonesian format: 5.000.000 or 5.000.000,50
+            $v = str_replace('.', '', $v);
+            $v = str_replace(',', '.', $v);
+        } elseif (preg_match('/^\d{1,3}(,\d{3})+(\.\d{1,2})?$/', $v)) {
+            // International format: 5,000,000 or 5,000,000.50
+            $v = str_replace(',', '', $v);
+        } elseif (str_contains($v, ',') && ! str_contains($v, '.')) {
+            // Single comma decimal or raw digits with comma
+            $parts = explode(',', $v);
+            $v = (count($parts) === 2 && strlen($parts[1]) <= 2)
+                ? str_replace(',', '.', $v)
+                : str_replace(',', '', $v);
+        }
+
+        if (! is_numeric($v)) {
+            return null;
+        }
+
+        $num = (float) $v;
+
+        return $num >= 0 ? $num : null;
     }
 }
