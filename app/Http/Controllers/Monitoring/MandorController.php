@@ -23,13 +23,10 @@ class MandorController extends Controller
     }
 
     /**
-     * Get paginated data with filters, summary KPIs, and filter dropdown lists.
+     * Apply search and dropdown filters shared across listing and export.
      */
-    public function getData(Request $request)
+    private function applyFilters($query, Request $request): void
     {
-        $query = Mandor::query();
-
-        // 1. Search across multiple relevant columns
         if ($request->filled('search')) {
             $search = trim((string) $request->input('search'));
             $query->where(function ($q) use ($search) {
@@ -38,6 +35,7 @@ class MandorController extends Controller
                     ->orWhere('kebun_saat_ini', 'like', "%{$search}%")
                     ->orWhere('asal_rekrut', 'like', "%{$search}%")
                     ->orWhere('wilayah', 'like', "%{$search}%")
+                    ->orWhere('region', 'like', "%{$search}%")
                     ->orWhere('jabatan', 'like', "%{$search}%")
                     ->orWhere('jabatan_saat_ini', 'like', "%{$search}%")
                     ->orWhere('angkatan', 'like', "%{$search}%")
@@ -46,34 +44,20 @@ class MandorController extends Controller
             });
         }
 
-        // 2. Filter Dropdowns
-        if ($request->filled('tahun_angkatan') && $request->input('tahun_angkatan') !== 'all') {
-            $query->where('tahun_angkatan', $request->input('tahun_angkatan'));
+        foreach (['tahun_angkatan', 'angkatan', 'penempatan', 'status', 'asal_rekrut', 'wilayah', 'region', 'jabatan'] as $field) {
+            if ($request->filled($field) && $request->input($field) !== 'all') {
+                $query->where($field, $request->input($field));
+            }
         }
+    }
 
-        if ($request->filled('angkatan') && $request->input('angkatan') !== 'all') {
-            $query->where('angkatan', $request->input('angkatan'));
-        }
-
-        if ($request->filled('penempatan') && $request->input('penempatan') !== 'all') {
-            $query->where('penempatan', $request->input('penempatan'));
-        }
-
-        if ($request->filled('status') && $request->input('status') !== 'all') {
-            $query->where('status', $request->input('status'));
-        }
-
-        if ($request->filled('asal_rekrut') && $request->input('asal_rekrut') !== 'all') {
-            $query->where('asal_rekrut', $request->input('asal_rekrut'));
-        }
-
-        if ($request->filled('wilayah') && $request->input('wilayah') !== 'all') {
-            $query->where('wilayah', $request->input('wilayah'));
-        }
-
-        if ($request->filled('jabatan') && $request->input('jabatan') !== 'all') {
-            $query->where('jabatan', $request->input('jabatan'));
-        }
+    /**
+     * Get paginated data with filters, summary KPIs, and filter dropdown lists.
+     */
+    public function getData(Request $request)
+    {
+        $query = Mandor::query();
+        $this->applyFilters($query, $request);
 
         // KPI Summary (calculated before pagination)
         $summary = [
@@ -86,7 +70,7 @@ class MandorController extends Controller
         // Sorting
         $sortBy = $request->input('sort_by', 'id');
         $sortDirection = $request->input('sort_direction', 'asc');
-        $allowedSort = ['id', 'no', 'nama_lengkap', 'usia', 'asal_rekrut', 'wilayah', 'penempatan', 'kebun_saat_ini', 'jabatan', 'jabatan_saat_ini', 'upah_kerja', 'hke', 'pendidikan', 'angkatan', 'tahun_angkatan', 'status', 'tanggal_resign', 'determinate', 'asal_kampus', 'created_at'];
+        $allowedSort = ['id', 'no', 'nama_lengkap', 'usia', 'asal_rekrut', 'wilayah', 'region', 'penempatan', 'kebun_saat_ini', 'jabatan', 'jabatan_saat_ini', 'upah_kerja', 'hke', 'pendidikan', 'angkatan', 'tahun_angkatan', 'status', 'tanggal_resign', 'determinate', 'asal_kampus', 'created_at'];
 
         if (! in_array($sortBy, $allowedSort)) {
             $sortBy = 'id';
@@ -109,6 +93,7 @@ class MandorController extends Controller
             'status' => Mandor::whereNotNull('status')->where('status', '!=', '')->distinct()->orderBy('status')->pluck('status')->values(),
             'asal_rekrut' => Mandor::whereNotNull('asal_rekrut')->where('asal_rekrut', '!=', '')->distinct()->orderBy('asal_rekrut')->pluck('asal_rekrut')->values(),
             'wilayah' => Mandor::whereNotNull('wilayah')->where('wilayah', '!=', '')->distinct()->orderBy('wilayah')->pluck('wilayah')->values(),
+            'region' => Mandor::whereNotNull('region')->where('region', '!=', '')->distinct()->orderBy('region')->pluck('region')->values(),
             'jabatan' => Mandor::whereNotNull('jabatan')->where('jabatan', '!=', '')->distinct()->orderBy('jabatan')->pluck('jabatan')->values(),
         ];
 
@@ -152,6 +137,7 @@ class MandorController extends Controller
             'usia' => 'nullable|integer|min:15|max:100',
             'asal_rekrut' => 'nullable|string|max:255',
             'wilayah' => 'nullable|string|max:100',
+            'region' => 'nullable|string|max:100',
             'penempatan' => 'nullable|string|max:255',
             'kebun_saat_ini' => 'nullable|string|max:255',
             'jabatan' => 'nullable|string|max:255',
@@ -291,6 +277,7 @@ class MandorController extends Controller
             'USIA',
             'ASAL REKRUT',
             'WILAYAH',
+            'REGION',
             'PENEMPATAN',
             'KEBUN SAAT INI',
             'JABATAN',
@@ -323,6 +310,7 @@ class MandorController extends Controller
                 28,
                 'Medan',
                 'SUMATERA',
+                'Riau',
                 'Kebun Sei Rampah',
                 'Kebun Sei Rampah',
                 'Mandor Panen',
@@ -345,6 +333,7 @@ class MandorController extends Controller
                 29,
                 'Pekanbaru',
                 'SUMATERA',
+                'Riau',
                 'Kebun Tapung',
                 'Kebun Sei Galuh',
                 'Mandor Rawat',
@@ -371,41 +360,7 @@ class MandorController extends Controller
     public function exportCsv(Request $request): StreamedResponse
     {
         $query = Mandor::query();
-
-        if ($request->filled('search')) {
-            $search = trim((string) $request->input('search'));
-            $query->where(function ($q) use ($search) {
-                $q->where('nama_lengkap', 'like', "%{$search}%")
-                    ->orWhere('penempatan', 'like', "%{$search}%")
-                    ->orWhere('kebun_saat_ini', 'like', "%{$search}%")
-                    ->orWhere('asal_rekrut', 'like', "%{$search}%")
-                    ->orWhere('wilayah', 'like', "%{$search}%")
-                    ->orWhere('jabatan', 'like', "%{$search}%")
-                    ->orWhere('jabatan_saat_ini', 'like', "%{$search}%")
-                    ->orWhere('angkatan', 'like', "%{$search}%")
-                    ->orWhere('asal_kampus', 'like', "%{$search}%")
-                    ->orWhere('determinate', 'like', "%{$search}%");
-            });
-        }
-
-        if ($request->filled('tahun_angkatan') && $request->input('tahun_angkatan') !== 'all') {
-            $query->where('tahun_angkatan', $request->input('tahun_angkatan'));
-        }
-        if ($request->filled('angkatan') && $request->input('angkatan') !== 'all') {
-            $query->where('angkatan', $request->input('angkatan'));
-        }
-        if ($request->filled('penempatan') && $request->input('penempatan') !== 'all') {
-            $query->where('penempatan', $request->input('penempatan'));
-        }
-        if ($request->filled('status') && $request->input('status') !== 'all') {
-            $query->where('status', $request->input('status'));
-        }
-        if ($request->filled('asal_rekrut') && $request->input('asal_rekrut') !== 'all') {
-            $query->where('asal_rekrut', $request->input('asal_rekrut'));
-        }
-        if ($request->filled('jabatan') && $request->input('jabatan') !== 'all') {
-            $query->where('jabatan', $request->input('jabatan'));
-        }
+        $this->applyFilters($query, $request);
 
         $records = $query->orderBy('no')->orderBy('id')->get();
 
@@ -421,6 +376,7 @@ class MandorController extends Controller
                 $item->usia ?? '',
                 $item->asal_rekrut ?? '',
                 $item->wilayah ?? '',
+                $item->region ?? '',
                 $item->penempatan ?? '',
                 $item->kebun_saat_ini ?? '',
                 $item->jabatan ?? '',
@@ -513,7 +469,8 @@ class MandorController extends Controller
             'usia_2' => ['usia2', 'usia2nd', 'usiaalt', 'umur2'],
             'asal_rekrut' => ['asalrekrut', 'asalrekrutmen', 'lokasirekrut', 'rekrutmen', 'asal'],
             'asal_rekrut_2' => ['asalrekrut2', 'asalrekrutmen2', 'asalrekrut2nd'],
-            'wilayah' => ['wilayah', 'daerah', 'region', 'asaldaerah', 'wilayahrekrut', 'wilayahrekrutmen'],
+            'wilayah' => ['wilayah', 'daerah', 'asaldaerah', 'wilayahrekrut', 'wilayahrekrutmen'],
+            'region' => ['region', 'regional', 'regionpenempatan', 'regionsaatini'],
             'penempatan' => ['penempatan', 'lokasipenempatan', 'kebunpenempatan', 'unitpenempatan', 'kebun', 'unitkerja', 'ptpenempatan', 'pt'],
             'kebun_saat_ini' => ['kebunsaatini', 'kebunsekarang', 'penempatansaatini', 'lokasisaatini', 'unitkerjasaatini', 'currentkebun'],
             'jabatan' => ['jabatan', 'posisi', 'role', 'leveljabatan'],
@@ -615,6 +572,7 @@ class MandorController extends Controller
             }
 
             $ttl = trim((string) ($row[$columnIndices['ttl'] ?? -1] ?? ''));
+            $region = trim((string) ($row[$columnIndices['region'] ?? -1] ?? ''));
             $penempatan = trim((string) ($row[$columnIndices['penempatan'] ?? -1] ?? ''));
 
             // Lewati data mandor dengan penempatan PALM atau KANDIR sesuai request
@@ -656,6 +614,7 @@ class MandorController extends Controller
                 'usia' => $usia,
                 'asal_rekrut' => $asalRekrut ?: null,
                 'wilayah' => $wilayah ?: null,
+                'region' => $region ?: null,
                 'penempatan' => $penempatan ?: null,
                 'kebun_saat_ini' => $kebunSaatIni ?: null,
                 'jabatan' => $jabatan ?: null,

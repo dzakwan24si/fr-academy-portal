@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Monitoring\Mandor;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class MonitoringMandorController extends Controller
 {
@@ -27,12 +28,30 @@ class MonitoringMandorController extends Controller
     }
 
     /**
+     * Base query optionally constrained by selected Region and Year values.
+     */
+    private function filteredMandorQuery(array $regions = [], array $years = [])
+    {
+        $query = $this->baseMandorQuery();
+
+        if (! empty($regions)) {
+            $query->whereIn(DB::raw('TRIM(region)'), $regions);
+        }
+
+        if (! empty($years)) {
+            $query->whereIn('tahun_angkatan', $years);
+        }
+
+        return $query;
+    }
+
+    /**
      * API Data endpoint providing all 5 tabs and KPI stats dynamically.
      */
     public function getMonitoringData(Request $request)
     {
         // 1. Available Years in Database
-        $availableYears = $this->baseMandorQuery()
+        $rawAvailableYears = $this->baseMandorQuery()
             ->whereNotNull('tahun_angkatan')
             ->where('tahun_angkatan', '!=', '')
             ->distinct()
@@ -43,7 +62,10 @@ class MonitoringMandorController extends Controller
             ->values()
             ->all();
 
-        if (empty($availableYears)) {
+        $hasRealYears = ! empty($rawAvailableYears);
+        if ($hasRealYears) {
+            $availableYears = $rawAvailableYears;
+        } else {
             // Default fallback if no data yet
             $currentYear = (int)date('Y');
             $availableYears = [(string)($currentYear - 2), (string)($currentYear - 1), (string)$currentYear];
@@ -62,51 +84,89 @@ class MonitoringMandorController extends Controller
             }
         }
 
+        // Available Regions in Database
+        $hasRegionColumn = Schema::hasColumn('mandor', 'region');
+        $availableRegions = $hasRegionColumn
+            ? $this->baseMandorQuery()
+                ->whereNotNull('region')
+                ->whereRaw("TRIM(region) != ''")
+                ->selectRaw('DISTINCT TRIM(region) as region_name')
+                ->orderBy('region_name', 'asc')
+                ->pluck('region_name')
+                ->values()
+                ->all()
+            : [];
+
+        // Active selected regions (empty activeRegionFilter means include all rows, including null/empty region)
+        $selectedRegionsParam = $request->input('regions', $request->input('region'));
+        $activeRegionFilter = [];
+        if ($hasRegionColumn && $selectedRegionsParam && $selectedRegionsParam !== 'all') {
+            $rawRegions = is_array($selectedRegionsParam)
+                ? $selectedRegionsParam
+                : explode(',', (string) $selectedRegionsParam);
+            $rawRegions = array_values(array_filter(array_map('trim', $rawRegions), fn ($r) => $r !== '' && $r !== 'all'));
+            $matchedRegions = array_values(array_intersect($rawRegions, $availableRegions));
+            if (! empty($matchedRegions) && count($matchedRegions) < count($availableRegions)) {
+                $activeRegionFilter = $matchedRegions;
+            }
+        }
+
         // Chart selected year (always aggregates across all selected years)
         $chartYear = 'all';
 
-        // Base KPI summary across all data or filtered years
-        $totalMandor = $this->baseMandorQuery()->count();
-        $totalExist = $this->baseMandorQuery()->whereRaw("LOWER(TRIM(status)) IN ('aktif', 'eksis', 'exist', 'bekerja')")->count();
-        $totalResign = $this->baseMandorQuery()->whereRaw("LOWER(TRIM(status)) IN ('resign', 'keluar', 'determinate', 'phk')")->count();
+        // KPI summary constrained by active Region and Year filters
+        $kpiYearsFilter = $hasRealYears ? $selectedYears : [];
+        $kpiQuery = $this->filteredMandorQuery($activeRegionFilter, $kpiYearsFilter);
+        $kpiSummary = (clone $kpiQuery)
+            ->selectRaw("COUNT(*) as total_mandor, SUM({$this->isExistSql()}) as total_exist, SUM({$this->isResignSql()}) as total_resign")
+            ->first();
+        $totalMandor = (int) ($kpiSummary->total_mandor ?? 0);
+        $totalExist = (int) ($kpiSummary->total_exist ?? 0);
+        $totalResign = (int) ($kpiSummary->total_resign ?? 0);
         $retentionRate = $totalMandor > 0 ? round(($totalExist / $totalMandor) * 100, 1) : 0;
-        $totalKebun = $this->baseMandorQuery()->whereNotNull('penempatan')->where('penempatan', '!=', '')->distinct('penempatan')->count();
+        $totalKebun = (clone $kpiQuery)
+            ->whereNotNull('penempatan')
+            ->where('penempatan', '!=', '')
+            ->distinct()
+            ->count('penempatan');
 
         // -------------------------------------------------------------
         // TAB 1: Exist vs Resign per PT / Kebun
         // -------------------------------------------------------------
-        $tab1 = $this->aggregatePerPt($selectedYears, $chartYear);
+        $tab1 = $this->aggregatePerPt($selectedYears, $chartYear, $activeRegionFilter);
 
         // -------------------------------------------------------------
         // TAB 2: Exist vs Resign per Angkatan
         // -------------------------------------------------------------
-        $tab2 = $this->aggregatePerAngkatan($selectedYears, $chartYear);
+        $tab2 = $this->aggregatePerAngkatan($selectedYears, $chartYear, $activeRegionFilter);
 
         // -------------------------------------------------------------
         // TAB 3: Exist vs Resign per Pendidikan
         // -------------------------------------------------------------
-        $tab3 = $this->aggregatePerPendidikan($selectedYears, $chartYear);
+        $tab3 = $this->aggregatePerPendidikan($selectedYears, $chartYear, $activeRegionFilter);
 
         // -------------------------------------------------------------
         // TAB 4: Exist vs Resign per Asal Daerah
         // -------------------------------------------------------------
-        $tab4 = $this->aggregatePerAsalDaerah($selectedYears, $chartYear);
+        $tab4 = $this->aggregatePerAsalDaerah($selectedYears, $chartYear, $activeRegionFilter);
 
         // -------------------------------------------------------------
         // TAB 5: Demografi Usia
         // -------------------------------------------------------------
-        $tab5 = $this->aggregateDemografiUsia($selectedYears);
+        $tab5 = $this->aggregateDemografiUsia($selectedYears, $activeRegionFilter);
 
         // -------------------------------------------------------------
         // TAB 6: Exist vs Resign per Jabatan & Persebaran Jabatan Saat Ini
         // -------------------------------------------------------------
-        $tab6 = $this->aggregatePerJabatan($selectedYears);
+        $tab6 = $this->aggregatePerJabatan($selectedYears, $activeRegionFilter);
 
         return response()->json([
             'success' => true,
             'meta' => [
                 'available_years' => $availableYears,
                 'selected_years' => $selectedYears,
+                'available_regions' => $availableRegions,
+                'selected_regions' => empty($activeRegionFilter) ? $availableRegions : $activeRegionFilter,
                 'chart_year' => $chartYear,
             ],
             'kpi' => [
@@ -151,9 +211,9 @@ class MonitoringMandorController extends Controller
     /**
      * Tab 1: Exist vs Resign per PT
      */
-    private function aggregatePerPt(array $years, string $chartYear)
+    private function aggregatePerPt(array $years, string $chartYear, array $regions = [])
     {
-        $kebunList = $this->baseMandorQuery()
+        $kebunList = $this->filteredMandorQuery($regions)
             ->whereNotNull('penempatan')
             ->where('penempatan', '!=', '')
             ->distinct()
@@ -162,7 +222,7 @@ class MonitoringMandorController extends Controller
             ->all();
 
         // Get counts grouped by penempatan, tahun_angkatan
-        $records = $this->baseMandorQuery()
+        $records = $this->filteredMandorQuery($regions)
             ->select(
                 'penempatan',
                 'tahun_angkatan',
@@ -177,7 +237,7 @@ class MonitoringMandorController extends Controller
             ->get();
 
         // Average wage & HKE grouped by penempatan across selected years
-        $kebunAverages = $this->baseMandorQuery()
+        $kebunAverages = $this->filteredMandorQuery($regions)
             ->select(
                 'penempatan',
                 DB::raw("{$this->avgUpahSql()} as avg_upah"),
@@ -190,7 +250,7 @@ class MonitoringMandorController extends Controller
             ->get()
             ->keyBy('penempatan');
 
-        $overallAvg = $this->baseMandorQuery()
+        $overallAvg = $this->filteredMandorQuery($regions)
             ->whereIn('tahun_angkatan', $years)
             ->select(
                 DB::raw("{$this->avgUpahSql()} as avg_upah"),
@@ -302,9 +362,9 @@ class MonitoringMandorController extends Controller
     /**
      * Tab 2: Exist vs Resign per Angkatan
      */
-    private function aggregatePerAngkatan(array $years, string $chartYear)
+    private function aggregatePerAngkatan(array $years, string $chartYear, array $regions = [])
     {
-        $kebunList = $this->baseMandorQuery()
+        $kebunList = $this->filteredMandorQuery($regions)
             ->whereNotNull('penempatan')
             ->where('penempatan', '!=', '')
             ->distinct()
@@ -312,7 +372,7 @@ class MonitoringMandorController extends Controller
             ->pluck('penempatan')
             ->all();
 
-        $records = $this->baseMandorQuery()
+        $records = $this->filteredMandorQuery($regions)
             ->select(
                 'tahun_angkatan',
                 'angkatan',
@@ -422,9 +482,9 @@ class MonitoringMandorController extends Controller
     /**
      * Tab 3: Exist vs Resign per Pendidikan
      */
-    private function aggregatePerPendidikan(array $years, string $chartYear)
+    private function aggregatePerPendidikan(array $years, string $chartYear, array $regions = [])
     {
-        $kebunList = $this->baseMandorQuery()
+        $kebunList = $this->filteredMandorQuery($regions)
             ->whereNotNull('penempatan')
             ->where('penempatan', '!=', '')
             ->distinct()
@@ -442,7 +502,7 @@ class MonitoringMandorController extends Controller
 
         $displayYear = count($years) === 1 ? $years[0] : (count($years) > 0 ? implode(', ', $years) : (string)date('Y'));
 
-        $records = $this->baseMandorQuery()
+        $records = $this->filteredMandorQuery($regions)
             ->select(
                 'penempatan',
                 DB::raw("{$eduCaseSql} as edu_level"),
@@ -533,7 +593,7 @@ class MonitoringMandorController extends Controller
         }
 
         // Campus / School breakdown per education level (S1, D1/D4, SMA)
-        $campusRecords = $this->baseMandorQuery()
+        $campusRecords = $this->filteredMandorQuery($regions)
             ->whereNotNull('asal_kampus')
             ->where('asal_kampus', '!=', '')
             ->whereIn('tahun_angkatan', $years)
@@ -585,7 +645,7 @@ class MonitoringMandorController extends Controller
      * - KALBAR: Wilayah/Asal bernilai Kalbar / Kalimantan Barat
      * - NON SUMATERA: Wilayah != Sumatera dengan exception KALBAR tidak dihitung ke Non Sumatera (Jawa, Sulawesi, Papua, dll.)
      */
-    private function aggregatePerAsalDaerah(array $years, string $chartYear)
+    private function aggregatePerAsalDaerah(array $years, string $chartYear, array $regions = [])
     {
         $regionCaseSql = "CASE 
             WHEN UPPER(TRIM(COALESCE(wilayah, ''))) LIKE '%SUMATERA%' 
@@ -621,7 +681,7 @@ class MonitoringMandorController extends Controller
             ELSE 'NON SUMATERA'
         END";
 
-        $records = $this->baseMandorQuery()
+        $records = $this->filteredMandorQuery($regions)
             ->select(
                 'tahun_angkatan',
                 DB::raw("{$regionCaseSql} as region"),
@@ -728,7 +788,7 @@ class MonitoringMandorController extends Controller
     /**
      * Tab 5: Demografi Usia (Eksklusi PALM dan KANDIR secara ketat)
      */
-    private function aggregateDemografiUsia(array $years)
+    private function aggregateDemografiUsia(array $years, array $regions = [])
     {
         $ageCaseSql = "CASE 
             WHEN CAST(usia AS UNSIGNED) >= 18 AND CAST(usia AS UNSIGNED) <= 20 THEN '18-20'
@@ -741,7 +801,7 @@ class MonitoringMandorController extends Controller
             ELSE 'Lainnya'
         END";
 
-        $records = $this->baseMandorQuery()
+        $records = $this->filteredMandorQuery($regions)
             ->select(
                 DB::raw("{$ageCaseSql} as age_group"),
                 DB::raw("SUM({$this->isExistSql()}) as exist_count"),
@@ -826,11 +886,11 @@ class MonitoringMandorController extends Controller
      * Tab 6: Exist vs Resign berdasarkan Jabatan Awal (kolom jabatan)
      * & Persebaran Jabatan Saat Ini khusus Mandor Exist (kolom jabatan_saat_ini).
      */
-    private function aggregatePerJabatan(array $years)
+    private function aggregatePerJabatan(array $years, array $regions = [])
     {
         // 1. Perbandingan Jabatan Awal (Exist vs Resign)
         $jabatanExpr = "UPPER(TRIM(jabatan))";
-        $records = $this->baseMandorQuery()
+        $records = $this->filteredMandorQuery($regions)
             ->whereIn('tahun_angkatan', $years)
             ->whereNotNull('jabatan')
             ->whereRaw("TRIM(jabatan) != ''")
@@ -845,7 +905,7 @@ class MonitoringMandorController extends Controller
             ->orderBy('jabatan_name', 'asc')
             ->get();
 
-        $emptyJabatanCount = $this->baseMandorQuery()
+        $emptyJabatanCount = $this->filteredMandorQuery($regions)
             ->whereIn('tahun_angkatan', $years)
             ->where(function ($q) {
                 $q->whereNull('jabatan')
@@ -891,7 +951,7 @@ class MonitoringMandorController extends Controller
 
         // 2. Persebaran Jabatan Saat Ini (Khusus Mandor Exist)
         $jabatanSaatIniExpr = "UPPER(TRIM(jabatan_saat_ini))";
-        $currentQuery = $this->baseMandorQuery()
+        $currentQuery = $this->filteredMandorQuery($regions)
             ->whereIn('tahun_angkatan', $years)
             ->whereRaw($this->isExistSql());
 

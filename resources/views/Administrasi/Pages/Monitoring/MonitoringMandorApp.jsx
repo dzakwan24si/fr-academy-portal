@@ -64,16 +64,21 @@ export default function MonitoringMandorApp() {
 
     // Filter states
     const [selectedYears, setSelectedYears] = useState([]);
+    const [selectedRegions, setSelectedRegions] = useState([]);
     const [eduFilterLevel, setEduFilterLevel] = useState('D1/D4'); // for tab 3 chart
 
-    // Fetch analytical data from backend based on global selected years
-    const fetchData = async (yearsToFetch = null) => {
+    // Fetch analytical data from backend based on global selected years & regions
+    const fetchData = async (yearsToFetch = null, regionsToFetch = null) => {
         setLoading(true);
         setError(null);
         try {
             const params = new URLSearchParams();
             if (yearsToFetch && yearsToFetch.length > 0) {
                 params.append('years', yearsToFetch.join(','));
+            }
+            const knownRegions = data?.meta?.available_regions || [];
+            if (regionsToFetch && regionsToFetch.length > 0 && (knownRegions.length === 0 || regionsToFetch.length < knownRegions.length)) {
+                params.append('regions', regionsToFetch.join(','));
             }
 
             const res = await fetch(`/administrasi/monitoring-mandor/api/data?${params.toString()}`, {
@@ -91,6 +96,7 @@ export default function MonitoringMandorApp() {
             if (json.success) {
                 setData(json);
                 setSelectedYears(json.meta.selected_years || []);
+                setSelectedRegions(json.meta.selected_regions || []);
             } else {
                 throw new Error(json.message || 'Gagal memproses data');
             }
@@ -106,23 +112,35 @@ export default function MonitoringMandorApp() {
         fetchData();
     }, []);
 
-    // Quick Year Presets
+    // Quick Year & Region Presets
     const availableYears = data?.meta?.available_years || [];
+    const availableRegions = data?.meta?.available_regions || [];
+    const isRegionFiltered = availableRegions.length > 0 && selectedRegions.length > 0 && selectedRegions.length < availableRegions.length;
 
     const handleApplyYears = (newYears) => {
         setSelectedYears(newYears);
-        fetchData(newYears);
+        fetchData(newYears, selectedRegions);
     };
 
     const handleSelectAllYears = () => {
         setSelectedYears(availableYears);
-        fetchData(availableYears);
+        fetchData(availableYears, selectedRegions);
     };
 
     const handleSelectLast3Years = () => {
         const last3 = availableYears.slice(-3);
         setSelectedYears(last3);
-        fetchData(last3);
+        fetchData(last3, selectedRegions);
+    };
+
+    const handleApplyRegions = (newRegions) => {
+        setSelectedRegions(newRegions);
+        fetchData(selectedYears, newRegions);
+    };
+
+    const handleSelectAllRegions = () => {
+        setSelectedRegions(availableRegions);
+        fetchData(selectedYears, availableRegions);
     };
 
     // Custom Tooltip for Dual-Axis Combo Charts
@@ -166,7 +184,7 @@ export default function MonitoringMandorApp() {
 
                 <div className="flex flex-wrap items-center gap-2">
                     <button
-                        onClick={() => fetchData(selectedYears)}
+                        onClick={() => fetchData(selectedYears, selectedRegions)}
                         disabled={loading}
                         className="inline-flex items-center gap-2 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-all disabled:opacity-50"
                         title="Segarkan Data"
@@ -192,7 +210,11 @@ export default function MonitoringMandorApp() {
                         <div className="text-2xl font-extrabold text-slate-900 mt-1">
                             {loading ? '...' : (data?.kpi?.total_mandor ?? 0).toLocaleString()}
                         </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">Tercatat di sistem</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                            {(isRegionFiltered || (availableYears.length > 0 && selectedYears.length < availableYears.length))
+                                ? 'Sesuai filter aktif'
+                                : 'Sesuai tahun & region'}
+                        </div>
                     </div>
                     <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
                         <Users className="w-5 h-5" />
@@ -267,51 +289,93 @@ export default function MonitoringMandorApp() {
                 </div>
             </div>
 
-            {/* Multi-Year Global Filter Bar (Active for Tab 1, 2, 3, 4) */}
-            {activeTab !== 'usia' && (
-                <div className="bg-white px-5 py-3.5 rounded-2xl border border-slate-100 shadow-xs flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex items-center gap-3 flex-wrap">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-600">
-                            <Filter className="w-3.5 h-3.5 text-emerald-600" />
-                            <span>Filter Tahun Angkatan:</span>
+            {/* Multi-Year & Region Global Filter Bar */}
+            <div className="bg-white px-5 py-3.5 rounded-2xl border border-slate-100 shadow-xs flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-4 flex-wrap">
+                    {activeTab !== 'usia' && (
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-600">
+                                <Filter className="w-3.5 h-3.5 text-emerald-600" />
+                                <span>Filter Tahun Angkatan:</span>
+                            </div>
+
+                            <ExcelFilterDropdown
+                                label="Tahun"
+                                items={availableYears.map(yr => ({ id: yr, label: `Tahun ${yr}` }))}
+                                selected={selectedYears}
+                                onApply={handleApplyYears}
+                            />
+
+                            {/* Badges of selected years */}
+                            <div className="flex flex-wrap items-center gap-1">
+                                {selectedYears.map(yr => (
+                                    <span
+                                        key={yr}
+                                        className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                    >
+                                        {yr}
+                                    </span>
+                                ))}
+                            </div>
                         </div>
-                        
+                    )}
+
+                    {/* Region Filter */}
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-600">
+                            <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>Filter Region:</span>
+                        </div>
+
                         <ExcelFilterDropdown
-                            label="Tahun"
-                            items={availableYears.map(yr => ({ id: yr, label: `Tahun ${yr}` }))}
-                            selected={selectedYears}
-                            onApply={handleApplyYears}
+                            label="Region"
+                            items={availableRegions.map(reg => ({ id: reg, label: reg }))}
+                            selected={selectedRegions}
+                            onApply={handleApplyRegions}
                         />
 
-                        {/* Badges of selected years */}
-                        <div className="flex flex-wrap items-center gap-1">
-                            {selectedYears.map(yr => (
-                                <span
-                                    key={yr}
-                                    className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200"
-                                >
-                                    {yr}
-                                </span>
-                            ))}
-                        </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                        <button
-                            onClick={handleSelectLast3Years}
-                            className="px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-50 rounded-lg transition-colors border border-emerald-200"
-                        >
-                            3 Tahun Terakhir
-                        </button>
-                        <button
-                            onClick={handleSelectAllYears}
-                            className="px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 rounded-lg transition-colors border border-slate-200"
-                        >
-                            Semua Tahun
-                        </button>
+                        {isRegionFiltered && (
+                            <div className="flex flex-wrap items-center gap-1">
+                                {selectedRegions.map(reg => (
+                                    <span
+                                        key={reg}
+                                        className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-blue-50 text-blue-800 border border-blue-200"
+                                    >
+                                        {reg}
+                                    </span>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 </div>
-            )}
+
+                <div className="flex items-center gap-2 flex-wrap">
+                    {isRegionFiltered && (
+                        <button
+                            onClick={handleSelectAllRegions}
+                            className="px-2.5 py-1 text-[11px] font-semibold text-blue-800 hover:bg-blue-50 rounded-lg transition-colors border border-blue-200"
+                        >
+                            Semua Region
+                        </button>
+                    )}
+                    {activeTab !== 'usia' && (
+                        <>
+                            <button
+                                onClick={handleSelectLast3Years}
+                                className="px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-50 rounded-lg transition-colors border border-emerald-200"
+                            >
+                                3 Tahun Terakhir
+                            </button>
+                            <button
+                                onClick={handleSelectAllYears}
+                                className="px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 rounded-lg transition-colors border border-slate-200"
+                            >
+                                Semua Tahun
+                            </button>
+                        </>
+                    )}
+                </div>
+            </div>
 
             {/* TAB CONTENT */}
             {loading ? (
@@ -325,7 +389,7 @@ export default function MonitoringMandorApp() {
                     <div className="font-bold text-sm">Gagal Menampilkan Data</div>
                     <div className="text-xs">{error}</div>
                     <button
-                        onClick={() => fetchData()}
+                        onClick={() => fetchData(selectedYears, selectedRegions)}
                         className="mt-2 px-4 py-2 bg-rose-600 text-white rounded-lg text-xs font-semibold hover:bg-rose-700"
                     >
                         Coba Lagi

@@ -42,6 +42,7 @@ const MandorApp = () => {
         penempatan: [],
         status: [],
         asal_rekrut: [],
+        region: [],
         jabatan: [],
     });
 
@@ -56,6 +57,7 @@ const MandorApp = () => {
     const [selectedPenempatan, setSelectedPenempatan] = useState('all');
     const [selectedStatus, setSelectedStatus] = useState('all');
     const [selectedAsal, setSelectedAsal] = useState('all');
+    const [selectedRegion, setSelectedRegion] = useState('all');
     const [selectedJabatan, setSelectedJabatan] = useState('all');
 
     // UI Feedback
@@ -71,6 +73,7 @@ const MandorApp = () => {
         usia: '',
         asal_rekrut: '',
         wilayah: '',
+        region: '',
         penempatan: '',
         kebun_saat_ini: '',
         jabatan: '',
@@ -133,6 +136,7 @@ const MandorApp = () => {
                 penempatan: selectedPenempatan,
                 status: selectedStatus,
                 asal_rekrut: selectedAsal,
+                region: selectedRegion,
                 jabatan: selectedJabatan,
             });
 
@@ -149,6 +153,7 @@ const MandorApp = () => {
                     penempatan: [],
                     status: [],
                     asal_rekrut: [],
+                    region: [],
                     jabatan: [],
                 });
             }
@@ -162,7 +167,7 @@ const MandorApp = () => {
 
     useEffect(() => {
         fetchData();
-    }, [currentPage, perPage, sortBy, sortDirection, selectedTahun, selectedAngkatan, selectedPenempatan, selectedStatus, selectedAsal, selectedJabatan]);
+    }, [currentPage, perPage, sortBy, sortDirection, selectedTahun, selectedAngkatan, selectedPenempatan, selectedStatus, selectedAsal, selectedRegion, selectedJabatan]);
 
     const handleSearchSubmit = (e) => {
         e.preventDefault();
@@ -176,6 +181,7 @@ const MandorApp = () => {
         setSelectedPenempatan('all');
         setSelectedStatus('all');
         setSelectedAsal('all');
+        setSelectedRegion('all');
         setSelectedJabatan('all');
         setSearchQuery('');
         setCurrentPage(1);
@@ -199,6 +205,7 @@ const MandorApp = () => {
             usia: '',
             asal_rekrut: '',
             wilayah: '',
+            region: '',
             penempatan: '',
             kebun_saat_ini: '',
             jabatan: '',
@@ -228,6 +235,7 @@ const MandorApp = () => {
             usia: item.usia || '',
             asal_rekrut: item.asal_rekrut || '',
             wilayah: item.wilayah || '',
+            region: item.region || '',
             penempatan: item.penempatan || '',
             kebun_saat_ini: item.kebun_saat_ini || '',
             jabatan: item.jabatan || '',
@@ -415,6 +423,7 @@ const MandorApp = () => {
             penempatan: selectedPenempatan,
             status: selectedStatus,
             asal_rekrut: selectedAsal,
+            region: selectedRegion,
             jabatan: selectedJabatan,
         });
 
@@ -578,7 +587,7 @@ const MandorApp = () => {
                             type="text"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder="Cari nama mandor, penempatan, kebun saat ini, asal rekrut, jabatan, jabatan saat ini, kampus..."
+                            placeholder="Cari nama mandor, region, penempatan, kebun saat ini, asal rekrut, jabatan, kampus..."
                             className="w-full pl-10 pr-4 py-2 bg-gray-50 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#4B6A34] focus:bg-white transition"
                         />
                     </div>
@@ -590,7 +599,7 @@ const MandorApp = () => {
                         >
                             Cari
                         </button>
-                        {(searchQuery || selectedTahun !== 'all' || selectedAngkatan !== 'all' || selectedPenempatan !== 'all' || selectedStatus !== 'all' || selectedAsal !== 'all' || selectedJabatan !== 'all') && (
+                        {(searchQuery || selectedTahun !== 'all' || selectedAngkatan !== 'all' || selectedPenempatan !== 'all' || selectedStatus !== 'all' || selectedAsal !== 'all' || selectedRegion !== 'all' || selectedJabatan !== 'all') && (
                             <button
                                 type="button"
                                 onClick={handleResetFilters}
@@ -605,7 +614,7 @@ const MandorApp = () => {
                 </form>
 
                 {/* Dropdown Filters */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 pt-2 border-t border-gray-100">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3 pt-2 border-t border-gray-100">
                     {/* Tahun Angkatan */}
                     <div>
                         <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1">Tahun Angkatan</label>
@@ -698,6 +707,24 @@ const MandorApp = () => {
                         </select>
                     </div>
 
+                    {/* Region */}
+                    <div>
+                        <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1">Region</label>
+                        <select
+                            value={selectedRegion}
+                            onChange={(e) => {
+                                setSelectedRegion(e.target.value);
+                                setCurrentPage(1);
+                            }}
+                            className="w-full px-3 py-1.5 bg-gray-50 border border-gray-300 rounded-lg text-xs focus:ring-1 focus:ring-[#4B6A34] focus:outline-none"
+                        >
+                            <option value="all">Semua Region ({filterOptions.region?.length || 0})</option>
+                            {filterOptions.region?.map((reg) => (
+                                <option key={reg} value={reg}>{reg}</option>
+                            ))}
+                        </select>
+                    </div>
+
                     {/* Jabatan */}
                     <div>
                         <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1">Jabatan</label>
@@ -740,6 +767,17 @@ const MandorApp = () => {
                                 <th className="py-3 px-3 text-center">USIA</th>
                                 <th className="py-3 px-3">ASAL REKRUT</th>
                                 <th className="py-3 px-3">WILAYAH</th>
+                                <th
+                                    className="py-3 px-3 cursor-pointer hover:bg-gray-100 transition-colors whitespace-nowrap"
+                                    onClick={() => handleSort('region')}
+                                >
+                                    <div className="flex items-center gap-1.5">
+                                        <span>REGION</span>
+                                        {sortBy === 'region' && (
+                                            sortDirection === 'asc' ? <ChevronUp className="w-3.5 h-3.5 text-[#4B6A34]" /> : <ChevronDown className="w-3.5 h-3.5 text-[#4B6A34]" />
+                                        )}
+                                    </div>
+                                </th>
                                 <th className="py-3 px-3">PENEMPATAN</th>
                                 <th className="py-3 px-3 whitespace-nowrap">KEBUN SAAT INI</th>
                                 <th className="py-3 px-3">JABATAN</th>
@@ -759,7 +797,7 @@ const MandorApp = () => {
                         <tbody className="divide-y divide-gray-100">
                             {loading ? (
                                 <tr>
-                                    <td colSpan="20" className="py-12 text-center text-gray-500">
+                                    <td colSpan="21" className="py-12 text-center text-gray-500">
                                         <div className="flex items-center justify-center gap-2">
                                             <RefreshCw className="w-5 h-5 animate-spin text-[#4B6A34]" />
                                             <span>Memuat data mandor...</span>
@@ -768,7 +806,7 @@ const MandorApp = () => {
                                 </tr>
                             ) : data.length === 0 ? (
                                 <tr>
-                                    <td colSpan="20" className="py-12 text-center text-gray-400">
+                                    <td colSpan="21" className="py-12 text-center text-gray-400">
                                         <div className="flex flex-col items-center justify-center gap-2">
                                             <AlertCircle className="w-8 h-8 text-gray-300" />
                                             <p className="font-semibold text-gray-600">Tidak ada data Mandor yang ditemukan.</p>
@@ -804,6 +842,9 @@ const MandorApp = () => {
                                                         {item.wilayah}
                                                     </span>
                                                 ) : '-'}
+                                            </td>
+                                            <td className="py-3 px-3 text-gray-700 whitespace-nowrap font-medium">
+                                                {item.region || '-'}
                                             </td>
                                             <td className="py-3 px-3 text-gray-700 whitespace-nowrap font-medium">
                                                 {item.penempatan || '-'}
@@ -1025,7 +1066,7 @@ const MandorApp = () => {
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                                 {/* Asal Rekrut */}
                                 <div>
                                     <label className="block text-xs font-semibold text-gray-700 mb-1">
@@ -1052,6 +1093,23 @@ const MandorApp = () => {
                                         placeholder="SUMATERA / KALBAR / NON SUMATERA"
                                         className="w-full px-3.5 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4B6A34]/20 focus:border-[#4B6A34]"
                                     />
+                                </div>
+
+                                {/* Region */}
+                                <div>
+                                    <label className="block text-xs font-semibold text-gray-700 mb-1">
+                                        Region
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={formData.region}
+                                        onChange={(e) => setFormData({ ...formData, region: e.target.value })}
+                                        placeholder="Contoh: Riau / Kalbar / Kaltim"
+                                        className="w-full px-3.5 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4B6A34]/20 focus:border-[#4B6A34]"
+                                    />
+                                    {formErrors.region && (
+                                        <p className="text-[11px] text-rose-600 mt-1">{formErrors.region[0]}</p>
+                                    )}
                                 </div>
                             </div>
 
@@ -1354,6 +1412,10 @@ const MandorApp = () => {
                                     <span className="font-semibold text-blue-700">{selectedItem.wilayah || '-'}</span>
                                 </div>
                                 <div>
+                                    <span className="text-gray-400 block text-[10px] uppercase font-bold">Region</span>
+                                    <span className="font-semibold text-gray-900">{selectedItem.region || '-'}</span>
+                                </div>
+                                <div>
                                     <span className="text-gray-400 block text-[10px] uppercase font-bold">Penempatan</span>
                                     <span className="font-semibold text-gray-900">{selectedItem.penempatan || '-'}</span>
                                 </div>
@@ -1430,7 +1492,7 @@ const MandorApp = () => {
                                 </div>
                                 <div>
                                     <h2 className="text-base font-bold text-gray-900">Import Data dari Excel / CSV</h2>
-                                    <p className="text-xs text-gray-400">Mendukung file .xlsx, .xls, atau .csv (20 kolom master)</p>
+                                    <p className="text-xs text-gray-400">Mendukung file .xlsx, .xls, atau .csv (21 kolom master)</p>
                                 </div>
                             </div>
                             <button

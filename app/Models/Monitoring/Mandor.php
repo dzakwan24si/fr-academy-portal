@@ -21,6 +21,7 @@ class Mandor extends Model
         'usia',
         'asal_rekrut',
         'wilayah',
+        'region',
         'penempatan',
         'kebun_saat_ini',
         'jabatan',
